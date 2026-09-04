@@ -1,26 +1,110 @@
+```javascript
 (function () {
   "use strict";
 
   /************************************************************
-   * NIFTY + SENSEX Premium Rally Alert
+   * SCRIPT ID
    *
-   * Monitors NIFTY and SENSEX option contracts in the
-   * Zerodha Kite Watchlist.
+   * Every custom bookmarklet will have its own 2-character ID.
    *
-   * Logic:
-   *
-   * 1. When premium reaches the minimum threshold,
-   *    start tracking that option.
-   *
-   * 2. First alert when premium rises by INITIAL_RISE_PCT
-   *    from the tracking baseline.
-   *
-   * 3. After the first alert, every NEXT_RISE_PCT increase
-   *    from the previous alert level generates another alert.
-   *
-   * 4. If premium falls below the minimum threshold,
-   *    tracking is reset.
+   * PR = Premium Rally
    ************************************************************/
+
+  const SCRIPT_ID = "PR";
+  const SCRIPT_NAME = "NIFTY + SENSEX Premium Rally Alert";
+
+
+  /************************************************************
+   * Running Script Registry
+   *
+   * This registry lives on the Kite page itself.
+   *
+   * It allows different bookmarklets to know which of our
+   * custom scripts are already running.
+   ************************************************************/
+
+  if (!window.__krScripts) {
+    window.__krScripts = {};
+  }
+
+
+  /************************************************************
+   * Prevent the same script from running twice
+   ************************************************************/
+
+  if (window.__krScripts[SCRIPT_ID]) {
+
+    console.log(
+      `[${SCRIPT_ID}] ${SCRIPT_NAME} is already running.`
+    );
+
+    return;
+  }
+
+
+  /************************************************************
+   * Create the badge
+   ************************************************************/
+
+  function createBadge() {
+
+    const badge = document.createElement("div");
+
+    badge.id = `kr-script-badge-${SCRIPT_ID}`;
+
+    badge.textContent = SCRIPT_ID;
+
+    badge.title = SCRIPT_NAME;
+
+    badge.style.cssText = `
+      position: fixed;
+      right: 10px;
+      bottom: 10px;
+
+      width: 22px;
+      height: 22px;
+
+      display: flex;
+      align-items: center;
+      justify-content: center;
+
+      background: #222;
+      color: #fff;
+
+      border: 1px solid #fff;
+      border-radius: 4px;
+
+      font-family: Arial, sans-serif;
+      font-size: 11px;
+      font-weight: bold;
+
+      line-height: 22px;
+
+      z-index: 2147483647;
+
+      cursor: default;
+
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    `;
+
+    document.body.appendChild(badge);
+
+    return badge;
+  }
+
+
+  /************************************************************
+   * Register this script
+   ************************************************************/
+
+  const badge = createBadge();
+
+  window.__krScripts[SCRIPT_ID] = {
+    id: SCRIPT_ID,
+    name: SCRIPT_NAME,
+    badge: badge,
+    startedAt: new Date()
+  };
 
 
   /************************************************************
@@ -28,6 +112,7 @@
    ************************************************************/
 
   const CONFIG = {
+
     MIN_PREMIUM:
       Number(
         prompt("Minimum premium:", "3.5")
@@ -48,23 +133,14 @@
         prompt("Refresh interval (seconds):", "8")
       ) || 8,
 
-    FLASH_INTERVAL: 500,
+    FLASH_INTERVAL: 500
   };
 
 
   /************************************************************
    * Internal State
    *
-   * Each option contract gets its own state.
-   *
-   * Example:
-   *
-   * NIFTY 25000 CE
-   *   baseline = 3.70
-   *   nextAlert = 4.44
-   *
-   * After alert:
-   *   nextAlert = 5.106
+   * Each option contract has its own tracking state.
    ************************************************************/
 
   const tracking = new Map();
@@ -75,6 +151,8 @@
    ************************************************************/
 
   const style = document.createElement("style");
+
+  style.id = "kr-premium-rally-style";
 
   style.textContent = `
     .kr-premium-rally-alert,
@@ -93,7 +171,9 @@
    ************************************************************/
 
   function beep() {
+
     try {
+
       const AudioCtx =
         window.AudioContext ||
         window.webkitAudioContext;
@@ -121,16 +201,18 @@
       };
 
     } catch (e) {
-      console.log("Beep error:", e);
+
+      console.log(
+        `[${SCRIPT_ID}] Beep error:`,
+        e
+      );
+
     }
   }
 
 
   /************************************************************
    * Flash the row
-   *
-   * The yellow highlight remains while the option is being
-   * tracked. This flash makes every new alert noticeable.
    ************************************************************/
 
   function flashRow(row) {
@@ -161,7 +243,7 @@
   ) {
 
     console.log(
-      "🚨 PREMIUM RALLY ALERT",
+      `[${SCRIPT_ID}] 🚨 PREMIUM RALLY ALERT`,
       name,
       "Premium:",
       premium.toFixed(2),
@@ -224,16 +306,6 @@
 
       /******************************************************
        * Only NIFTY and SENSEX option contracts
-       *
-       * Examples:
-       *
-       * NIFTY 25000 CE
-       * NIFTY 25000 PE
-       * NIFTY 11th AUG 25000 CE
-       *
-       * SENSEX 77500 CE
-       * SENSEX 77500 PE
-       * SENSEX 13th AUG 77500 PE
        ******************************************************/
 
       const isOption =
@@ -274,7 +346,7 @@
       /******************************************************
        * Below minimum premium
        *
-       * Reset this option completely.
+       * Reset tracking completely.
        ******************************************************/
 
       if (premium < CONFIG.MIN_PREMIUM) {
@@ -292,9 +364,9 @@
       /******************************************************
        * Start tracking
        *
-       * We do NOT alert here.
+       * No alert is generated here.
        *
-       * This premium becomes the baseline.
+       * The current premium becomes the baseline.
        ******************************************************/
 
       if (!tracking.has(name)) {
@@ -305,13 +377,16 @@
 
 
         tracking.set(name, {
+
           baseline: premium,
-          nextAlertPrice: firstAlertPrice,
+
+          nextAlertPrice: firstAlertPrice
+
         });
 
 
         console.log(
-          "📈 Tracking started:",
+          `[${SCRIPT_ID}] 📈 Tracking started:`,
           name,
           "Baseline:",
           premium.toFixed(2),
@@ -360,15 +435,11 @@
          *
          * Example:
          *
-         * Alert 1 = 4.44
+         * First alert = 4.44
          *
          * Next =
          * 4.44 × 1.15
          * = 5.106
-         *
-         * Next =
-         * 5.106 × 1.15
-         * = 5.8719
          ****************************************************/
 
         state.nextAlertPrice =
@@ -377,7 +448,7 @@
 
 
         console.log(
-          "Next alert:",
+          `[${SCRIPT_ID}] Next alert:`,
           name,
           state.nextAlertPrice.toFixed(2)
         );
@@ -398,11 +469,16 @@
   );
 
   console.log(
-    "NIFTY + SENSEX Premium Rally Alert Started"
+    `[${SCRIPT_ID}] ${SCRIPT_NAME} Started`
   );
 
   console.log(
     "=============================================="
+  );
+
+  console.log(
+    "Script ID           :",
+    SCRIPT_ID
   );
 
   console.log(
@@ -442,9 +518,21 @@
    * Continue monitoring
    ************************************************************/
 
-  setInterval(
-    scanWatchlist,
-    CONFIG.REFRESH_INTERVAL * 1000
-  );
+  const timer =
+    setInterval(
+      scanWatchlist,
+      CONFIG.REFRESH_INTERVAL * 1000
+    );
+
+
+  /************************************************************
+   * Store timer in registry
+   *
+   * This is useful for future scripts because it gives us
+   * the ability to stop/cleanup a running script later.
+   ************************************************************/
+
+  window.__krScripts[SCRIPT_ID].timer = timer;
 
 })();
+```
