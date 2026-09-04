@@ -3,9 +3,9 @@
   "use strict";
 
   /************************************************************
-   * SCRIPT ID
+   * NIFTY + SENSEX PREMIUM RALLY ALERT
    *
-   * Every custom bookmarklet will have its own 2-character ID.
+   * Script ID: PR
    *
    * PR = Premium Rally
    ************************************************************/
@@ -15,12 +15,29 @@
 
 
   /************************************************************
-   * Running Script Registry
+   * STARTUP TEST
    *
-   * This registry lives on the Kite page itself.
+   * This should ALWAYS appear in the browser console when
+   * the JavaScript is successfully loaded.
+   ************************************************************/
+
+  console.log(
+    "=============================================="
+  );
+
+  console.log(
+    "[PR] NS-Premium-Rally-Alert.js LOADED"
+  );
+
+  console.log(
+    "=============================================="
+  );
+
+
+  /************************************************************
+   * Create common script registry
    *
-   * It allows different bookmarklets to know which of our
-   * custom scripts are already running.
+   * Other bookmarklets will use the same registry later.
    ************************************************************/
 
   if (!window.__krScripts) {
@@ -29,13 +46,17 @@
 
 
   /************************************************************
-   * Prevent the same script from running twice
+   * Prevent duplicate execution
    ************************************************************/
 
   if (window.__krScripts[SCRIPT_ID]) {
 
     console.log(
-      `[${SCRIPT_ID}] ${SCRIPT_NAME} is already running.`
+      "[PR] Script is already running."
+    );
+
+    alert(
+      "PR - Premium Rally Alert is already running."
     );
 
     return;
@@ -43,18 +64,22 @@
 
 
   /************************************************************
-   * Create the badge
+   * Create the PR badge
    ************************************************************/
 
   function createBadge() {
 
-    const badge = document.createElement("div");
+    const badge =
+      document.createElement("div");
 
-    badge.id = `kr-script-badge-${SCRIPT_ID}`;
+    badge.id =
+      "kr-script-badge-" + SCRIPT_ID;
 
-    badge.textContent = SCRIPT_ID;
+    badge.textContent =
+      SCRIPT_ID;
 
-    badge.title = SCRIPT_NAME;
+    badge.title =
+      SCRIPT_NAME;
 
     badge.style.cssText = `
       position: fixed;
@@ -84,7 +109,8 @@
 
       cursor: default;
 
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      box-shadow:
+        0 1px 4px rgba(0, 0, 0, 0.35);
     `;
 
     document.body.appendChild(badge);
@@ -100,59 +126,102 @@
   const badge = createBadge();
 
   window.__krScripts[SCRIPT_ID] = {
+
     id: SCRIPT_ID,
+
     name: SCRIPT_NAME,
+
     badge: badge,
-    startedAt: new Date()
+
+    startedAt: new Date(),
+
+    timer: null
   };
 
 
   /************************************************************
    * Configuration
+   *
+   * Your requested defaults:
+   *
+   * Minimum premium       = 3.5
+   * Initial rise          = 20%
+   * Subsequent rise       = 15%
+   * Refresh interval      = 8 seconds
    ************************************************************/
 
   const CONFIG = {
 
     MIN_PREMIUM:
       Number(
-        prompt("Minimum premium:", "3.5")
+        prompt(
+          "Minimum premium:",
+          "3.5"
+        )
       ) || 3.5,
+
 
     INITIAL_RISE_PCT:
       Number(
-        prompt("Initial rise %:", "20")
+        prompt(
+          "Initial rise %:",
+          "20"
+        )
       ) || 20,
+
 
     SUBSEQUENT_RISE_PCT:
       Number(
-        prompt("Subsequent rise %:", "15")
+        prompt(
+          "Subsequent rise %:",
+          "15"
+        )
       ) || 15,
+
 
     REFRESH_INTERVAL:
       Number(
-        prompt("Refresh interval (seconds):", "8")
+        prompt(
+          "Refresh interval (seconds):",
+          "8"
+        )
       ) || 8,
+
 
     FLASH_INTERVAL: 500
   };
 
 
   /************************************************************
-   * Internal State
+   * Internal tracking
    *
-   * Each option contract has its own tracking state.
+   * Each option contract gets its own state.
+   *
+   * Example:
+   *
+   * NIFTY 25000 CE
+   * ----------------
+   * baseline       = 3.70
+   * first alert    = 4.44
+   *
+   * after alert:
+   *
+   * next alert     = 5.106
    ************************************************************/
 
-  const tracking = new Map();
+  const tracking =
+    new Map();
 
 
   /************************************************************
-   * Inject CSS
+   * Inject CSS for alert highlight
    ************************************************************/
 
-  const style = document.createElement("style");
+  const style =
+    document.createElement("style");
 
-  style.id = "kr-premium-rally-style";
+  style.id =
+    "kr-premium-rally-style";
 
   style.textContent = `
     .kr-premium-rally-alert,
@@ -178,17 +247,27 @@
         window.AudioContext ||
         window.webkitAudioContext;
 
-      if (!AudioCtx) return;
+      if (!AudioCtx) {
+        return;
+      }
 
-      const ctx = new AudioCtx();
+      const ctx =
+        new AudioCtx();
 
-      const oscillator = ctx.createOscillator();
-      const gain = ctx.createGain();
+      const oscillator =
+        ctx.createOscillator();
 
-      oscillator.frequency.value = 900;
+      const gain =
+        ctx.createGain();
+
+      oscillator.frequency.value =
+        900;
 
       oscillator.connect(gain);
-      gain.connect(ctx.destination);
+
+      gain.connect(
+        ctx.destination
+      );
 
       oscillator.start();
 
@@ -196,23 +275,23 @@
         ctx.currentTime + 0.25
       );
 
-      oscillator.onended = function () {
-        ctx.close();
-      };
+      oscillator.onended =
+        function () {
+          ctx.close();
+        };
 
-    } catch (e) {
+    } catch (error) {
 
       console.log(
-        `[${SCRIPT_ID}] Beep error:`,
-        e
+        "[PR] Beep error:",
+        error
       );
-
     }
   }
 
 
   /************************************************************
-   * Flash the row
+   * Flash alert row
    ************************************************************/
 
   function flashRow(row) {
@@ -221,13 +300,16 @@
       "kr-premium-rally-alert"
     );
 
-    setTimeout(function () {
+    setTimeout(
+      function () {
 
-      row.classList.remove(
-        "kr-premium-rally-alert"
-      );
+        row.classList.remove(
+          "kr-premium-rally-alert"
+        );
 
-    }, CONFIG.FLASH_INTERVAL);
+      },
+      CONFIG.FLASH_INTERVAL
+    );
   }
 
 
@@ -243,13 +325,24 @@
   ) {
 
     console.log(
-      `[${SCRIPT_ID}] 🚨 PREMIUM RALLY ALERT`,
-      name,
-      "Premium:",
-      premium.toFixed(2),
-      "Alert level:",
+      "[PR] 🚨 PREMIUM RALLY ALERT"
+    );
+
+    console.log(
+      "    Option      :",
+      name
+    );
+
+    console.log(
+      "    Current     :",
+      premium.toFixed(2)
+    );
+
+    console.log(
+      "    Alert level :",
       alertLevel.toFixed(2)
     );
+
 
     beep();
 
@@ -258,7 +351,7 @@
 
 
   /************************************************************
-   * Scan Watchlist
+   * Scan Kite Watchlist
    ************************************************************/
 
   function scanWatchlist() {
@@ -268,7 +361,13 @@
         ".marketwatch-content"
       );
 
+
     if (!watchlist) {
+
+      console.log(
+        "[PR] Watchlist not found."
+      );
+
       return;
     }
 
@@ -279,225 +378,293 @@
       );
 
 
-    rows.forEach(function (row) {
+    rows.forEach(
+      function (row) {
 
-      const info =
-        row.querySelector(".item-info");
-
-      if (!info) {
-        return;
-      }
-
-
-      /******************************************************
-       * Get option name
-       ******************************************************/
-
-      const nameElement =
-        info.querySelector(".name");
-
-      if (!nameElement) {
-        return;
-      }
-
-      const name =
-        nameElement.innerText.trim();
+        const info =
+          row.querySelector(
+            ".item-info"
+          );
 
 
-      /******************************************************
-       * Only NIFTY and SENSEX option contracts
-       ******************************************************/
-
-      const isOption =
-        /^(NIFTY|SENSEX)\s+\d+.*\b(CE|PE)$/i.test(
-          name
-        );
-
-      if (!isOption) {
-        return;
-      }
+        if (!info) {
+          return;
+        }
 
 
-      /******************************************************
-       * Get current premium
-       ******************************************************/
+        /******************************************************
+         * Get option name
+         ******************************************************/
 
-      const priceElement =
-        info.querySelector(".last-price");
-
-      if (!priceElement) {
-        return;
-      }
+        const nameElement =
+          info.querySelector(
+            ".name"
+          );
 
 
-      const premium =
-        parseFloat(
-          priceElement.textContent
-            .replace(/,/g, "")
-            .trim()
-        );
+        if (!nameElement) {
+          return;
+        }
 
 
-      if (isNaN(premium)) {
-        return;
-      }
+        const name =
+          nameElement.innerText.trim();
 
 
-      /******************************************************
-       * Below minimum premium
-       *
-       * Reset tracking completely.
-       ******************************************************/
-
-      if (premium < CONFIG.MIN_PREMIUM) {
-
-        tracking.delete(name);
-
-        row.classList.remove(
-          "kr-premium-rally-alert"
-        );
-
-        return;
-      }
-
-
-      /******************************************************
-       * Start tracking
-       *
-       * No alert is generated here.
-       *
-       * The current premium becomes the baseline.
-       ******************************************************/
-
-      if (!tracking.has(name)) {
-
-        const firstAlertPrice =
-          premium *
-          (1 + CONFIG.INITIAL_RISE_PCT / 100);
-
-
-        tracking.set(name, {
-
-          baseline: premium,
-
-          nextAlertPrice: firstAlertPrice
-
-        });
-
-
-        console.log(
-          `[${SCRIPT_ID}] 📈 Tracking started:`,
-          name,
-          "Baseline:",
-          premium.toFixed(2),
-          "First alert:",
-          firstAlertPrice.toFixed(2)
-        );
-
-        return;
-      }
-
-
-      /******************************************************
-       * Existing tracking
-       ******************************************************/
-
-      const state =
-        tracking.get(name);
-
-
-      /******************************************************
-       * Has premium reached the next alert level?
-       ******************************************************/
-
-      if (
-        premium >= state.nextAlertPrice
-      ) {
-
-        const alertPrice =
-          state.nextAlertPrice;
-
-
-        /****************************************************
-         * Generate alert
-         ****************************************************/
-
-        generateAlert(
-          row,
-          name,
-          premium,
-          alertPrice
-        );
-
-
-        /****************************************************
-         * Calculate next alert level
+        /******************************************************
+         * Only NIFTY and SENSEX options
          *
-         * Example:
+         * Examples:
          *
-         * First alert = 4.44
+         * NIFTY 25000 CE
+         * NIFTY 25000 PE
          *
-         * Next =
-         * 4.44 × 1.15
-         * = 5.106
-         ****************************************************/
+         * NIFTY 11th AUG 25000 CE
+         *
+         * SENSEX 77500 CE
+         * SENSEX 77500 PE
+         *
+         * SENSEX 13th AUG 77500 PE
+         ******************************************************/
 
-        state.nextAlertPrice =
-          alertPrice *
-          (1 + CONFIG.SUBSEQUENT_RISE_PCT / 100);
+        const isOption =
+          /^(NIFTY|SENSEX)\s+\d+.*\b(CE|PE)$/i.test(
+            name
+          );
 
 
-        console.log(
-          `[${SCRIPT_ID}] Next alert:`,
-          name,
-          state.nextAlertPrice.toFixed(2)
-        );
+        if (!isOption) {
+          return;
+        }
+
+
+        /******************************************************
+         * Get current premium
+         ******************************************************/
+
+        const priceElement =
+          info.querySelector(
+            ".last-price"
+          );
+
+
+        if (!priceElement) {
+          return;
+        }
+
+
+        const premium =
+          parseFloat(
+            priceElement.textContent
+              .replace(/,/g, "")
+              .trim()
+          );
+
+
+        if (isNaN(premium)) {
+          return;
+        }
+
+
+        /******************************************************
+         * Premium below minimum
+         *
+         * Reset tracking.
+         ******************************************************/
+
+        if (
+          premium <
+          CONFIG.MIN_PREMIUM
+        ) {
+
+          if (
+            tracking.has(name)
+          ) {
+
+            console.log(
+              "[PR] Tracking reset:",
+              name,
+              "Premium:",
+              premium.toFixed(2)
+            );
+          }
+
+
+          tracking.delete(name);
+
+
+          row.classList.remove(
+            "kr-premium-rally-alert"
+          );
+
+
+          return;
+        }
+
+
+        /******************************************************
+         * Start tracking
+         *
+         * IMPORTANT:
+         *
+         * There is NO alert here.
+         *
+         * The first observed premium at or above the
+         * minimum becomes the baseline.
+         ******************************************************/
+
+        if (
+          !tracking.has(name)
+        ) {
+
+          const firstAlertPrice =
+            premium *
+            (
+              1 +
+              CONFIG.INITIAL_RISE_PCT / 100
+            );
+
+
+          tracking.set(
+            name,
+            {
+
+              baseline:
+                premium,
+
+              nextAlertPrice:
+                firstAlertPrice
+            }
+          );
+
+
+          console.log(
+            "[PR] 📈 Tracking started:",
+            name
+          );
+
+          console.log(
+            "    Baseline    :",
+            premium.toFixed(2)
+          );
+
+          console.log(
+            "    First alert :",
+            firstAlertPrice.toFixed(2)
+          );
+
+
+          return;
+        }
+
+
+        /******************************************************
+         * Existing tracking
+         ******************************************************/
+
+        const state =
+          tracking.get(name);
+
+
+        /******************************************************
+         * Has the premium reached the next alert level?
+         ******************************************************/
+
+        if (
+          premium >=
+          state.nextAlertPrice
+        ) {
+
+          const alertPrice =
+            state.nextAlertPrice;
+
+
+          /****************************************************
+           * Generate alert
+           ****************************************************/
+
+          generateAlert(
+            row,
+            name,
+            premium,
+            alertPrice
+          );
+
+
+          /****************************************************
+           * Calculate next alert
+           *
+           * Example:
+           *
+           * Alert 1 = 4.44
+           *
+           * Alert 2 =
+           * 4.44 × 1.15
+           * = 5.106
+           *
+           * Alert 3 =
+           * 5.106 × 1.15
+           * = 5.8719
+           ****************************************************/
+
+          state.nextAlertPrice =
+            alertPrice *
+            (
+              1 +
+              CONFIG.SUBSEQUENT_RISE_PCT / 100
+            );
+
+
+          console.log(
+            "[PR] Next alert:",
+            name,
+            state.nextAlertPrice.toFixed(2)
+          );
+        }
+
       }
-
-    });
+    );
   }
 
 
   /************************************************************
-   * Start
+   * START
    ************************************************************/
 
-  console.clear();
+  console.log(
+    "=============================================="
+  );
+
+  console.log(
+    "[PR] NIFTY + SENSEX Premium Rally Alert STARTED"
+  );
 
   console.log(
     "=============================================="
   );
 
   console.log(
-    `[${SCRIPT_ID}] ${SCRIPT_NAME} Started`
-  );
-
-  console.log(
-    "=============================================="
-  );
-
-  console.log(
-    "Script ID           :",
+    "[PR] Script ID          :",
     SCRIPT_ID
   );
 
   console.log(
-    "Minimum premium     :",
+    "[PR] Minimum premium    :",
     CONFIG.MIN_PREMIUM
   );
 
   console.log(
-    "Initial rise %      :",
+    "[PR] Initial rise %     :",
     CONFIG.INITIAL_RISE_PCT
   );
 
   console.log(
-    "Subsequent rise %   :",
+    "[PR] Subsequent rise %  :",
     CONFIG.SUBSEQUENT_RISE_PCT
   );
 
   console.log(
-    "Refresh interval    :",
+    "[PR] Refresh interval   :",
     CONFIG.REFRESH_INTERVAL,
     "seconds"
   );
@@ -526,13 +693,16 @@
 
 
   /************************************************************
-   * Store timer in registry
-   *
-   * This is useful for future scripts because it gives us
-   * the ability to stop/cleanup a running script later.
+   * Store timer in common registry
    ************************************************************/
 
-  window.__krScripts[SCRIPT_ID].timer = timer;
+  window.__krScripts[SCRIPT_ID].timer =
+    timer;
+
+
+  console.log(
+    `[PR] Monitoring every ${CONFIG.REFRESH_INTERVAL} seconds.`
+  );
 
 })();
 ```
