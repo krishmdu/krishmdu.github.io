@@ -1,4 +1,3 @@
-```javascript
 (function () {
     "use strict";
 
@@ -841,4 +840,4 @@
     );
 
 })();
-```
+
