@@ -8,9 +8,6 @@
      * Script ID : PR
      *
      * PR = Premium Rally
-     *
-     * Monitors NIFTY and SENSEX option contracts in the
-     * Zerodha Kite Watchlist.
      * ==========================================================
      */
 
@@ -28,9 +25,6 @@
     /*
      * ==========================================================
      * COMMON SCRIPT REGISTRY
-     *
-     * This allows all our bookmarklets to know which scripts
-     * are currently running on the Kite page.
      * ==========================================================
      */
 
@@ -62,11 +56,6 @@
     /*
      * ==========================================================
      * CREATE PR BADGE
-     * ==========================================================
-     *
-     * A small PR badge appears at the bottom-right of Kite.
-     *
-     * Later, other bookmarklets will create their own badges.
      * ==========================================================
      */
 
@@ -140,10 +129,6 @@
         "0 1px 4px rgba(0,0,0,0.35)";
 
 
-    /*
-     * Add badge to Kite page
-     */
-
     document.body.appendChild(
         badge
     );
@@ -184,7 +169,7 @@
      * ==========================================================
      * CONFIGURATION
      *
-     * Default values requested:
+     * Default values:
      *
      * Minimum premium       : 3.5
      * Initial rise           : 20%
@@ -248,27 +233,25 @@
     /*
      * ==========================================================
      * TRACKING STATE
-     * ==========================================================
      *
-     * Each option contract is tracked independently.
+     * Each option contract has its own state.
      *
      * Example:
      *
-     * NIFTY 25000 CE
-     *
      * Baseline = 3.70
      *
-     * First alert:
+     * First alert =
+     * 3.70 x 1.20
+     * = 4.44
      *
-     * 3.70 x 1.20 = 4.44
-     *
-     * Next alert:
+     * Subsequent alerts:
      *
      * 4.44 x 1.15 = 5.106
-     *
-     * Next:
-     *
      * 5.106 x 1.15 = 5.8719
+     *
+     * firstAlertPrice is kept separately because the row
+     * highlight must remain ON until the premium falls below
+     * this level.
      * ==========================================================
      */
 
@@ -278,7 +261,7 @@
 
     /*
      * ==========================================================
-     * ALERT HIGHLIGHT CSS
+     * ALERT CSS
      * ==========================================================
      */
 
@@ -366,33 +349,16 @@
 
     /*
      * ==========================================================
-     * FLASH OPTION ROW
-     * ==========================================================
-     */
-
-    function flashRow(row) {
-
-        row.classList.add(
-            "kr-premium-rally-alert"
-        );
-
-
-        setTimeout(
-            function () {
-
-                row.classList.remove(
-                    "kr-premium-rally-alert"
-                );
-
-            },
-            500
-        );
-    }
-
-
-    /*
-     * ==========================================================
      * GENERATE ALERT
+     * ==========================================================
+     *
+     * IMPORTANT:
+     *
+     * We deliberately DO NOT remove the highlight after a
+     * timeout.
+     *
+     * Once the first alert happens, the row stays highlighted
+     * until the premium falls below the first alert level.
      * ==========================================================
      */
 
@@ -432,17 +398,19 @@
 
 
         /*
+         * Turn ON permanent highlight
+         */
+
+        row.classList.add(
+            "kr-premium-rally-alert"
+        );
+
+
+        /*
          * Beep
          */
 
         beep();
-
-
-        /*
-         * Highlight option row
-         */
-
-        flashRow(row);
     }
 
 
@@ -460,28 +428,16 @@
             );
 
 
-        /*
-         * Watchlist not available
-         */
-
         if (!watchlist) {
             return;
         }
 
-
-        /*
-         * Get all watchlist rows
-         */
 
         var rows =
             watchlist.querySelectorAll(
                 ".item-wrapper.draggable-item"
             );
 
-
-        /*
-         * Process every row
-         */
 
         rows.forEach(
             function (row) {
@@ -506,7 +462,7 @@
 
                 /*
                  * ------------------------------------------------
-                 * Get contract name
+                 * Get option name
                  * ------------------------------------------------
                  */
 
@@ -527,19 +483,7 @@
 
                 /*
                  * ------------------------------------------------
-                 * Only NIFTY and SENSEX option contracts
-                 *
-                 * Examples:
-                 *
-                 * NIFTY 25000 CE
-                 * NIFTY 25000 PE
-                 *
-                 * NIFTY 11th AUG 25000 CE
-                 *
-                 * SENSEX 77500 CE
-                 * SENSEX 77500 PE
-                 *
-                 * SENSEX 13th AUG 77500 PE
+                 * Only NIFTY and SENSEX options
                  * ------------------------------------------------
                  */
 
@@ -586,16 +530,11 @@
 
                 /*
                  * ------------------------------------------------
-                 * PREMIUM BELOW MINIMUM
+                 * BELOW MINIMUM PREMIUM
                  *
-                 * Reset tracking.
+                 * Reset the complete tracking cycle.
                  *
-                 * Example:
-                 *
-                 * Premium was tracking at 5.00
-                 *
-                 * If it falls below 3.50,
-                 * the tracking cycle is reset.
+                 * The row highlight is also removed.
                  * ------------------------------------------------
                  */
 
@@ -633,12 +572,63 @@
 
                 /*
                  * ------------------------------------------------
+                 * EXISTING TRACKING STATE
+                 *
+                 * Check whether the row is currently highlighted
+                 * and whether the premium has fallen below the
+                 * FIRST alert level.
+                 * ------------------------------------------------
+                 */
+
+                if (
+                    tracking.has(name)
+                ) {
+
+                    var existingState =
+                        tracking.get(name);
+
+
+                    /*
+                     * If first alert has already happened,
+                     * keep the highlight until premium falls
+                     * below that first alert level.
+                     */
+
+                    if (
+                        existingState.alertTriggered &&
+                        premium <
+                        existingState.firstAlertPrice
+                    ) {
+
+                        row.classList.remove(
+                            "kr-premium-rally-alert"
+                        );
+
+
+                        existingState.alertTriggered =
+                            false;
+
+
+                        console.log(
+                            "[PR] Alert highlight OFF:",
+                            name,
+                            "Premium:",
+                            premium.toFixed(2),
+                            "First alert level:",
+                            existingState.firstAlertPrice.toFixed(2)
+                        );
+                    }
+                }
+
+
+                /*
+                 * ------------------------------------------------
                  * START TRACKING
                  *
-                 * The first observed premium at or above
-                 * minimumPremium becomes the baseline.
+                 * First observed premium at or above the minimum
+                 * becomes the baseline.
                  *
-                 * No alert is generated at this point.
+                 * No alert yet.
                  * ------------------------------------------------
                  */
 
@@ -657,11 +647,18 @@
                     tracking.set(
                         name,
                         {
+
                             baseline:
                                 premium,
 
+                            firstAlertPrice:
+                                firstAlertPrice,
+
                             nextAlertPrice:
-                                firstAlertPrice
+                                firstAlertPrice,
+
+                            alertTriggered:
+                                false
                         }
                     );
 
@@ -688,14 +685,12 @@
 
                 /*
                  * ------------------------------------------------
-                 * GET EXISTING TRACKING STATE
+                 * GET TRACKING STATE
                  * ------------------------------------------------
                  */
 
                 var state =
-                    tracking.get(
-                        name
-                    );
+                    tracking.get(name);
 
 
                 /*
@@ -726,10 +721,20 @@
 
 
                     /*
+                     * Mark that the first alert has occurred.
+                     *
+                     * From now onwards the row remains yellow
+                     * until premium falls below firstAlertPrice.
+                     */
+
+                    state.alertTriggered =
+                        true;
+
+
+                    /*
                      * Calculate next alert.
                      *
-                     * The next alert is 15% above
-                     * the previous alert level.
+                     * Next alert = 15% above previous alert level.
                      */
 
                     state.nextAlertPrice =
