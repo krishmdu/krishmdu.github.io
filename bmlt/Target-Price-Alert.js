@@ -1,4 +1,4 @@
-(function () {
+(async function () {
   "use strict";
 
   /*
@@ -97,62 +97,221 @@
 
   /*
    * ==========================================================
-   * DISPLAY AVAILABLE CONTRACTS
+   * SEARCHABLE INSTRUMENT SELECTION POPUP
    * ==========================================================
    */
 
-  var contractList = "";
+  function selectContracts(contracts) {
+    return new Promise(function (resolve) {
+      var selected = new Map();
+      var overlay = document.createElement("div");
+      var panel = document.createElement("div");
+      var title = document.createElement("div");
+      var subtitle = document.createElement("div");
+      var search = document.createElement("input");
+      var results = document.createElement("div");
+      var selectedTitle = document.createElement("div");
+      var selectedList = document.createElement("div");
+      var footer = document.createElement("div");
+      var cancelButton = document.createElement("button");
+      var continueButton = document.createElement("button");
+      var closed = false;
 
-  availableContracts.forEach(function (contract, index) {
-    contractList +=
-      index +
-      1 +
-      ". " +
-      contract.name +
-      " | LTP: " +
-      contract.price.toFixed(2) +
-      "\n";
-  });
+      overlay.style.cssText =
+        "position:fixed;inset:0;background:rgba(0,0,0,.58);z-index:2147483646;" +
+        "display:flex;align-items:center;justify-content:center;padding:16px;";
+      panel.style.cssText =
+        "width:min(540px,96vw);max-height:85vh;background:#fff;color:#222;" +
+        "border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.35);padding:18px;" +
+        "display:flex;flex-direction:column;font:14px Arial,sans-serif;";
+      title.textContent = "Select F&O instruments";
+      title.style.cssText = "font-size:19px;font-weight:700;margin-bottom:6px;";
+      subtitle.textContent =
+        "Type to search, then click an instrument. You can select multiple.";
+      subtitle.style.cssText =
+        "font-size:12px;color:#666;margin-bottom:12px;line-height:1.4;";
+      search.type = "search";
+      search.placeholder = "Search NIFTY, BANKNIFTY, GOLDM, strike, etc.";
+      search.autocomplete = "off";
+      search.style.cssText =
+        "box-sizing:border-box;width:100%;padding:11px 12px;border:1px solid #bbb;" +
+        "border-radius:6px;font-size:14px;outline:none;margin-bottom:9px;";
+      results.style.cssText =
+        "overflow-y:auto;min-height:90px;max-height:260px;border:1px solid #e2e2e2;" +
+        "border-radius:6px;";
+      selectedTitle.style.cssText = "font-weight:700;margin:13px 0 7px;";
+      selectedList.style.cssText =
+        "display:flex;flex-wrap:wrap;gap:6px;max-height:100px;overflow-y:auto;";
+      footer.style.cssText =
+        "display:flex;justify-content:flex-end;gap:8px;margin-top:16px;";
+      [cancelButton, continueButton].forEach(function (button) {
+        button.type = "button";
+        button.style.cssText =
+          "border:0;border-radius:6px;padding:10px 16px;font-weight:700;cursor:pointer;";
+      });
+      cancelButton.textContent = "Cancel";
+      cancelButton.style.background = "#eee";
+      continueButton.textContent = "Continue (0)";
+      continueButton.style.background = "#1677d2";
+      continueButton.style.color = "#fff";
+      continueButton.disabled = true;
+      continueButton.style.opacity = ".5";
 
-  var selectionInput = prompt(
-    "AVAILABLE F&O CONTRACTS\n\n" +
-      contractList +
-      "\nEnter contract numbers (comma separated):",
-    "",
-  );
+      function getLivePrice(contract) {
+        var rows = document.querySelectorAll(
+          ".marketwatch-content .item-wrapper.draggable-item",
+        );
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].getAttribute("data-id") === contract.id) {
+            var priceElement = rows[i].querySelector(".last-price");
+            if (priceElement) {
+              var livePrice = parseFloat(
+                priceElement.innerText.replace(/,/g, "").trim(),
+              );
+              if (Number.isFinite(livePrice)) return livePrice;
+            }
+          }
+        }
+        return contract.price;
+      }
 
-  if (selectionInput === null || !selectionInput.trim()) {
-    return;
+      function finish(value) {
+        if (closed) return;
+        closed = true;
+        document.removeEventListener("keydown", onKeyDown, true);
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        resolve(value);
+      }
+
+      function onKeyDown(event) {
+        if (event.key === "Escape") finish(null);
+      }
+
+      function renderSelected() {
+        selectedList.innerHTML = "";
+        selected.forEach(function (contract) {
+          var tag = document.createElement("span");
+          var label = document.createElement("span");
+          var remove = document.createElement("button");
+          tag.style.cssText =
+            "display:inline-flex;align-items:center;gap:6px;background:#e8f2ff;" +
+            "border:1px solid #b9d7f5;border-radius:16px;padding:5px 8px;font-size:12px;";
+          label.textContent = contract.name;
+          remove.textContent = "×";
+          remove.title = "Remove " + contract.name;
+          remove.style.cssText =
+            "border:0;background:transparent;color:#245b91;font-size:17px;cursor:pointer;padding:0 2px;";
+          remove.addEventListener("click", function () {
+            selected.delete(contract.id);
+            renderSelected();
+            renderResults();
+          });
+          tag.appendChild(label);
+          tag.appendChild(remove);
+          selectedList.appendChild(tag);
+        });
+        selectedTitle.textContent =
+          "Selected instruments (" + selected.size + ")";
+        continueButton.textContent = "Continue (" + selected.size + ")";
+        continueButton.disabled = selected.size === 0;
+        continueButton.style.opacity = selected.size === 0 ? ".5" : "1";
+      }
+
+      function renderResults() {
+        results.innerHTML = "";
+        var query = search.value.trim().toLowerCase();
+        var matches = contracts.filter(function (contract) {
+          return !query || contract.name.toLowerCase().includes(query);
+        });
+        if (!matches.length) {
+          var empty = document.createElement("div");
+          empty.textContent = "No matching instruments found.";
+          empty.style.cssText = "padding:16px;color:#777;text-align:center;";
+          results.appendChild(empty);
+          return;
+        }
+        matches.forEach(function (contract) {
+          var item = document.createElement("button");
+          var textWrap = document.createElement("span");
+          var name = document.createElement("span");
+          var price = document.createElement("span");
+          var isSelected = selected.has(contract.id);
+          item.type = "button";
+          item.style.cssText =
+            "box-sizing:border-box;width:100%;display:flex;justify-content:space-between;" +
+            "align-items:center;gap:10px;text-align:left;padding:10px 11px;border:0;" +
+            "border-bottom:1px solid #eee;cursor:pointer;background:" +
+            (isSelected ? "#eaf5ea" : "#fff") +
+            ";color:#222;";
+          textWrap.style.cssText =
+            "display:flex;flex-direction:column;gap:3px;min-width:0;";
+          name.textContent = contract.name;
+          name.style.cssText = "font-weight:600;overflow-wrap:anywhere;";
+          price.textContent = "LTP: " + getLivePrice(contract).toFixed(2);
+          price.style.cssText = "font-size:11px;color:#666;";
+          textWrap.appendChild(name);
+          textWrap.appendChild(price);
+          var state = document.createElement("span");
+          state.textContent = isSelected ? "✓ Selected" : "+ Select";
+          state.style.cssText =
+            "white-space:nowrap;font-size:12px;color:" +
+            (isSelected ? "#16803b" : "#1677d2") +
+            ";font-weight:700;";
+          item.appendChild(textWrap);
+          item.appendChild(state);
+          item.addEventListener("click", function () {
+            if (selected.has(contract.id)) selected.delete(contract.id);
+            else selected.set(contract.id, contract);
+            renderSelected();
+            renderResults();
+          });
+          results.appendChild(item);
+        });
+      }
+
+      search.addEventListener("input", renderResults);
+      cancelButton.addEventListener("click", function () {
+        finish(null);
+      });
+      continueButton.addEventListener("click", function () {
+        if (selected.size)
+          finish(
+            Array.from(selected.values()).map(function (contract) {
+              return {
+                id: contract.id,
+                name: contract.name,
+                price: getLivePrice(contract),
+              };
+            }),
+          );
+      });
+      overlay.addEventListener("click", function (event) {
+        if (event.target === overlay) finish(null);
+      });
+      document.addEventListener("keydown", onKeyDown, true);
+
+      footer.appendChild(cancelButton);
+      footer.appendChild(continueButton);
+      panel.appendChild(title);
+      panel.appendChild(subtitle);
+      panel.appendChild(search);
+      panel.appendChild(results);
+      panel.appendChild(selectedTitle);
+      panel.appendChild(selectedList);
+      panel.appendChild(footer);
+      overlay.appendChild(panel);
+      document.body.appendChild(overlay);
+      renderSelected();
+      renderResults();
+      search.focus();
+    });
   }
 
-  /*
-   * ==========================================================
-   * PROCESS USER SELECTION
-   * ==========================================================
-   */
+  var selectedContracts = await selectContracts(availableContracts);
 
-  var selectedIndexes = selectionInput.split(",").map(function (value) {
-    return parseInt(value.trim(), 10);
-  });
-
-  if (
-    selectedIndexes.some(function (index) {
-      return (
-        !Number.isInteger(index) ||
-        index < 1 ||
-        index > availableContracts.length
-      );
-    })
-  ) {
-    alert("Invalid contract selection.");
+  if (!selectedContracts || selectedContracts.length === 0) {
     return;
   }
-
-  selectedIndexes = [...new Set(selectedIndexes)];
-
-  var selectedContracts = selectedIndexes.map(function (index) {
-    return availableContracts[index - 1];
-  });
 
   /*
    * ==========================================================
