@@ -7,7 +7,14 @@
   if (!window.__krScripts) window.__krScripts = {};
 
   if (window.__krScripts[SCRIPT_ID]) {
-    alert("TP - Target Price Alert is already running.");
+    var existingTP = window.__krScripts[SCRIPT_ID];
+    if (typeof existingTP.manage === "function") {
+      existingTP.manage();
+    } else {
+      alert(
+        "An older TP version is running. Click its TP badge to stop it, then run the updated bookmarklet again.",
+      );
+    }
     return;
   }
 
@@ -615,7 +622,7 @@
 
   badge.id = "kr-script-badge-" + SCRIPT_ID;
   badge.innerText = SCRIPT_ID;
-  badge.title = SCRIPT_NAME + " - Click to stop";
+  badge.title = SCRIPT_NAME + " - Click to manage conditions";
 
   badge.style.cssText =
     "position:fixed;right:10px;bottom:10px;width:22px;height:22px;" +
@@ -717,28 +724,377 @@
   }
 
   // ----------------------------------------------------------
+  // MANAGEMENT DASHBOARD
+  // ----------------------------------------------------------
+
+  var managerOverlay = null;
+  var managerRefreshTimer = null;
+
+  function readCurrentPrice(config) {
+    var row = findRow(config.id);
+    if (!row) return null;
+    var priceElement = row.querySelector(".last-price");
+    if (!priceElement) return null;
+    var price = parseFloat(priceElement.innerText.replace(/,/g, "").trim());
+    return Number.isFinite(price) ? price : null;
+  }
+
+  function conditionStatus(config, side, price) {
+    var target = side === "lower" ? config.lowerTarget : config.upperTarget;
+    var triggered =
+      side === "lower" ? config.lowerTriggered : config.upperTriggered;
+    if (target === null) return "Disabled";
+    if (triggered) return "Triggered - waiting to re-arm";
+    if (price === null) return "Armed - LTP unavailable";
+    if (side === "lower" && price <= target)
+      return "Armed - next scan will trigger";
+    if (side === "upper" && price >= target)
+      return "Armed - next scan will trigger";
+    return "Armed";
+  }
+
+  function askTarget(label, currentValue) {
+    var answer = prompt(
+      label + "\nEnter a positive target, or leave blank to disable:",
+      currentValue === null ? "" : String(currentValue),
+    );
+    if (answer === null) return { cancelled: true };
+    var valueText = answer.trim();
+    if (!valueText) return { value: null };
+    var value = Number(valueText);
+    if (!Number.isFinite(value) || value <= 0) {
+      alert("Target must be a positive number or blank.");
+      return { invalid: true };
+    }
+    return { value: value };
+  }
+
+  function editCondition(config, side) {
+    var isLower = side === "lower";
+    var current = isLower ? config.lowerTarget : config.upperTarget;
+    var result = askTarget(
+      config.name +
+        " - " +
+        (isLower
+          ? "Lower target (LTP <= target)"
+          : "Upper target (LTP >= target)"),
+      current,
+    );
+    if (result.cancelled || result.invalid) return;
+    var other = isLower ? config.upperTarget : config.lowerTarget;
+    if (
+      result.value !== null &&
+      other !== null &&
+      ((isLower && result.value >= other) ||
+        (!isLower && result.value <= other))
+    ) {
+      alert("Lower target must be less than Upper target.");
+      return;
+    }
+    if (isLower) {
+      if (config.lowerTarget !== result.value) config.lowerTriggered = false;
+      config.lowerTarget = result.value;
+    } else {
+      if (config.upperTarget !== result.value) config.upperTriggered = false;
+      config.upperTarget = result.value;
+    }
+    if (config.lowerTarget === null && config.upperTarget === null) {
+      configurations = configurations.filter(function (item) {
+        return item.id !== config.id;
+      });
+    }
+    refreshManager();
+  }
+
+  function deleteCondition(config, side) {
+    if (!confirm("Delete the " + side + " condition for " + config.name + "?"))
+      return;
+    if (side === "lower") {
+      config.lowerTarget = null;
+      config.lowerTriggered = false;
+    } else {
+      config.upperTarget = null;
+      config.upperTriggered = false;
+    }
+    if (config.lowerTarget === null && config.upperTarget === null) {
+      configurations = configurations.filter(function (item) {
+        return item.id !== config.id;
+      });
+      var row = findRow(config.id);
+      if (row) row.classList.remove("kr-target-price-alert");
+    }
+    refreshManager();
+  }
+
+  async function addInstruments() {
+    var existingIds = new Set(
+      configurations.map(function (c) {
+        return c.id;
+      }),
+    );
+    var candidates = getAvailableContracts().filter(function (c) {
+      return !existingIds.has(c.id);
+    });
+    if (!candidates.length) {
+      alert(
+        "No additional F&O instruments are available in the current Kite watchlist.",
+      );
+      return;
+    }
+    var picked = await selectContracts(candidates);
+    if (!picked || !picked.length) return;
+    var additions = [];
+    for (var i = 0; i < picked.length; i++) {
+      var contract = picked[i];
+      var lower = askTarget(
+        contract.name + " - Lower target (LTP <= target)",
+        null,
+      );
+      if (lower.cancelled) return;
+      if (lower.invalid) {
+        i--;
+        continue;
+      }
+      var upper = askTarget(
+        contract.name + " - Upper target (LTP >= target)",
+        null,
+      );
+      if (upper.cancelled) return;
+      if (upper.invalid) {
+        i--;
+        continue;
+      }
+      if (lower.value === null && upper.value === null) {
+        alert(
+          "At least one target is required for " +
+            contract.name +
+            ". Please enter it again.",
+        );
+        i--;
+        continue;
+      }
+      if (
+        lower.value !== null &&
+        upper.value !== null &&
+        lower.value >= upper.value
+      ) {
+        alert(
+          "For " +
+            contract.name +
+            ", lower target must be less than upper target. Please enter them again.",
+        );
+        i--;
+        continue;
+      }
+      additions.push({
+        id: contract.id,
+        name: contract.name,
+        lowerTarget: lower.value,
+        upperTarget: upper.value,
+        lowerTriggered: false,
+        upperTriggered: false,
+      });
+    }
+    additions.forEach(function (item) {
+      configurations.push(item);
+    });
+    console.log(
+      "[TP] Added instruments:",
+      additions.map(function (c) {
+        return c.name;
+      }),
+    );
+    refreshManager();
+  }
+
+  function removeInstrument(config) {
+    if (!confirm("Delete " + config.name + " and all its target conditions?"))
+      return;
+    configurations = configurations.filter(function (item) {
+      return item.id !== config.id;
+    });
+    var row = findRow(config.id);
+    if (row) row.classList.remove("kr-target-price-alert");
+    refreshManager();
+  }
+
+  function openManager() {
+    if (managerOverlay && managerOverlay.parentNode) {
+      managerOverlay.style.display = "flex";
+      refreshManager();
+      return;
+    }
+    managerOverlay = document.createElement("div");
+    managerOverlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.58);z-index:2147483646;display:flex;align-items:center;justify-content:center;padding:14px;";
+    var panel = document.createElement("div");
+    panel.style.cssText =
+      "box-sizing:border-box;width:min(1050px,98vw);max-height:90vh;overflow:auto;background:#fff;color:#222;border-radius:10px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.35);font:13px Arial,sans-serif;";
+    var heading = document.createElement("div");
+    heading.textContent = "TP - Target Price Alert Manager";
+    heading.style.cssText = "font-size:19px;font-weight:700;margin-bottom:6px;";
+    var summary = document.createElement("div");
+    summary.id = "kr-tp-manager-summary";
+    summary.style.cssText = "color:#555;margin-bottom:12px;";
+    var tableWrap = document.createElement("div");
+    tableWrap.id = "kr-tp-manager-table";
+    tableWrap.style.cssText = "overflow-x:auto;";
+    var controls = document.createElement("div");
+    controls.style.cssText =
+      "display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px;";
+    function makeButton(label, color, handler) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.style.cssText =
+        "border:0;border-radius:5px;padding:9px 12px;font-weight:700;cursor:pointer;background:" +
+        color +
+        ";color:" +
+        (color === "#eee" ? "#222" : "#fff") +
+        ";";
+      b.addEventListener("click", handler);
+      return b;
+    }
+    controls.appendChild(
+      makeButton("+ Add instruments", "#1677d2", addInstruments),
+    );
+    controls.appendChild(makeButton("Refresh", "#555", refreshManager));
+    controls.appendChild(
+      makeButton("Close", "#eee", function () {
+        managerOverlay.style.display = "none";
+      }),
+    );
+    controls.appendChild(
+      makeButton("STOP ALL", "#b00020", function () {
+        if (confirm("Stop all TP monitoring and remove the TP badge?"))
+          stopMonitoring();
+      }),
+    );
+    panel.appendChild(heading);
+    panel.appendChild(summary);
+    panel.appendChild(tableWrap);
+    panel.appendChild(controls);
+    managerOverlay.appendChild(panel);
+    document.body.appendChild(managerOverlay);
+    managerOverlay.addEventListener("click", function (event) {
+      if (event.target === managerOverlay)
+        managerOverlay.style.display = "none";
+    });
+    refreshManager();
+    managerRefreshTimer = setInterval(function () {
+      if (managerOverlay && managerOverlay.style.display !== "none")
+        refreshManager();
+    }, 1000);
+  }
+
+  function refreshManager() {
+    if (!managerOverlay || !managerOverlay.parentNode) return;
+    var summary = managerOverlay.querySelector("#kr-tp-manager-summary");
+    var tableWrap = managerOverlay.querySelector("#kr-tp-manager-table");
+    if (!summary || !tableWrap) return;
+    summary.textContent =
+      "Monitoring " +
+      configurations.length +
+      " instrument(s) | Scan " +
+      completedIterations +
+      " / " +
+      iterations +
+      " | Refresh " +
+      refreshInterval +
+      " sec | New additions do not reset existing alert states.";
+    tableWrap.innerHTML = "";
+    if (!configurations.length) {
+      tableWrap.textContent =
+        "No instruments are currently configured. Use + Add instruments to add contracts.";
+      return;
+    }
+    var table = document.createElement("table");
+    table.style.cssText =
+      "width:100%;border-collapse:collapse;min-width:850px;";
+    var headers = [
+      "Instrument",
+      "Live LTP",
+      "Lower target",
+      "Lower status",
+      "Upper target",
+      "Upper status",
+      "Actions",
+    ];
+    var head = document.createElement("tr");
+    headers.forEach(function (h) {
+      var th = document.createElement("th");
+      th.textContent = h;
+      th.style.cssText =
+        "text-align:left;padding:9px 7px;background:#f0f2f4;border-bottom:1px solid #ddd;";
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+    configurations.forEach(function (config) {
+      var tr = document.createElement("tr");
+      tr.style.borderBottom = "1px solid #e5e5e5";
+      var price = readCurrentPrice(config);
+      var values = [
+        config.name,
+        price === null ? "—" : price.toFixed(2),
+        config.lowerTarget === null ? "—" : config.lowerTarget,
+        conditionStatus(config, "lower", price),
+        config.upperTarget === null ? "—" : config.upperTarget,
+        conditionStatus(config, "upper", price),
+      ];
+      values.forEach(function (value) {
+        var td = document.createElement("td");
+        td.textContent = String(value);
+        td.style.cssText = "padding:9px 7px;vertical-align:top;";
+        tr.appendChild(td);
+      });
+      var actions = document.createElement("td");
+      actions.style.cssText = "padding:7px;white-space:nowrap;";
+      function action(label, handler) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.style.cssText =
+          "margin:2px;padding:5px 7px;border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;";
+        b.addEventListener("click", handler);
+        actions.appendChild(b);
+      }
+      action("Edit L", function () {
+        editCondition(config, "lower");
+      });
+      action("Del L", function () {
+        deleteCondition(config, "lower");
+      });
+      action("Edit U", function () {
+        editCondition(config, "upper");
+      });
+      action("Del U", function () {
+        deleteCondition(config, "upper");
+      });
+      action("Delete instrument", function () {
+        removeInstrument(config);
+      });
+      tr.appendChild(actions);
+      table.appendChild(tr);
+    });
+    tableWrap.appendChild(table);
+  }
+
+  // ----------------------------------------------------------
   // STOP MONITORING
   // ----------------------------------------------------------
 
   function stopMonitoring(reason) {
     if (timer) clearInterval(timer);
-
+    if (managerRefreshTimer) clearInterval(managerRefreshTimer);
+    if (managerOverlay && managerOverlay.parentNode)
+      managerOverlay.parentNode.removeChild(managerOverlay);
     document.querySelectorAll(".kr-target-price-alert").forEach(function (row) {
       row.classList.remove("kr-target-price-alert");
     });
-
-    if (style.parentNode) {
-      style.parentNode.removeChild(style);
-    }
-
-    if (badge.parentNode) {
-      badge.parentNode.removeChild(badge);
-    }
-
+    if (style.parentNode) style.parentNode.removeChild(style);
+    if (badge.parentNode) badge.parentNode.removeChild(badge);
     delete window.__krScripts[SCRIPT_ID];
-
     console.log("[TP] Monitoring stopped.", reason || "Stopped by user.");
-
     alert(
       reason
         ? "TP - Target Price Alert stopped.\n" + reason
@@ -746,9 +1102,10 @@
     );
   }
 
-  badge.addEventListener("click", function () {
-    stopMonitoring();
-  });
+  badge.addEventListener("click", openManager);
+  badge.title = SCRIPT_NAME + " - Click to manage conditions";
+  window.__krScripts[SCRIPT_ID].manage = openManager;
+  window.__krScripts[SCRIPT_ID].stop = stopMonitoring;
 
   // ----------------------------------------------------------
   // SCAN WATCHLIST
@@ -814,6 +1171,8 @@
     });
 
     completedIterations++;
+    if (managerOverlay && managerOverlay.style.display !== "none")
+      refreshManager();
 
     if (completedIterations >= iterations) {
       stopMonitoring("Iteration limit reached (" + iterations + ").");
