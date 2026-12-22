@@ -955,10 +955,8 @@
     panel.appendChild(buttons);
     overlay.appendChild(panel);
     document.body.appendChild(overlay);
-    setTimeout(function () {
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    }, 100);
+    input.focus();
+    input.select();
   }
 
   function deleteCondition(config, side) {
