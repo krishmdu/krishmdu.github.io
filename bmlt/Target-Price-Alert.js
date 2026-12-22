@@ -560,6 +560,8 @@
             upperTarget: upperValue > 0 ? upperValue : null,
             lowerTriggered: false,
             upperTriggered: false,
+            lowerMetCount: 0,
+            upperMetCount: 0,
             paused: false,
           });
         }
@@ -746,6 +748,9 @@
   // Older saved configurations may not have a paused flag.
   configurations.forEach(function (config) {
     if (typeof config.paused !== "boolean") config.paused = false;
+    // Preserve counters for existing conditions; initialise older sessions safely.
+    if (!Number.isFinite(config.lowerMetCount)) config.lowerMetCount = 0;
+    if (!Number.isFinite(config.upperMetCount)) config.upperMetCount = 0;
   });
 
   function readCurrentPrice(config) {
@@ -823,57 +828,104 @@
     return "Armed";
   }
 
-  function askTarget(label, currentValue) {
-    var answer = prompt(
-      label + "\nEnter a positive target, or leave blank to disable:",
-      currentValue === null ? "" : String(currentValue),
-    );
-    if (answer === null) return { cancelled: true };
-    var valueText = answer.trim();
-    if (!valueText) return { value: null };
-    var value = Number(valueText);
-    if (!Number.isFinite(value) || value <= 0) {
-      alert("Target must be a positive number or blank.");
-      return { invalid: true };
-    }
-    return { value: value };
-  }
-
+  // Edit targets in an on-screen form; never use browser prompt() dialogs.
   function editCondition(config, side) {
     var isLower = side === "lower";
     var current = isLower ? config.lowerTarget : config.upperTarget;
-    var result = askTarget(
-      config.name +
-        " - " +
-        (isLower
-          ? "Lower target (LTP <= target)"
-          : "Upper target (LTP >= target)"),
-      current,
-    );
-    if (result.cancelled || result.invalid) return;
-    var other = isLower ? config.upperTarget : config.lowerTarget;
-    if (
-      result.value !== null &&
-      other !== null &&
-      ((isLower && result.value >= other) ||
-        (!isLower && result.value <= other))
-    ) {
-      alert("Lower target must be less than Upper target.");
-      return;
+    var overlay = document.createElement("div");
+    var panel = document.createElement("div");
+    var heading = document.createElement("div");
+    var instruction = document.createElement("div");
+    var input = document.createElement("input");
+    var error = document.createElement("div");
+    var buttons = document.createElement("div");
+    var cancel = document.createElement("button");
+    var save = document.createElement("button");
+
+    overlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;";
+    panel.style.cssText =
+      "width:min(420px,96vw);background:#fff;color:#222;border-radius:10px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.35);font:14px Arial,sans-serif;";
+    heading.textContent =
+      "Edit " + (isLower ? "Lower" : "Upper") + " Condition";
+    heading.style.cssText = "font-size:18px;font-weight:700;margin-bottom:8px;";
+    instruction.textContent =
+      config.name + " · " + (isLower ? "LTP ≤ target" : "LTP ≥ target");
+    instruction.style.cssText = "color:#555;margin-bottom:12px;";
+    input.type = "number";
+    input.step = "any";
+    input.min = "0";
+    input.placeholder = "Enter a positive target (blank disables)";
+    input.value = current === null ? "" : String(current);
+    input.style.cssText =
+      "box-sizing:border-box;width:100%;padding:10px;border:1px solid #aaa;border-radius:6px;font-size:16px;";
+    error.style.cssText = "display:none;color:#b00020;margin-top:8px;";
+    buttons.style.cssText =
+      "display:flex;justify-content:flex-end;gap:8px;margin-top:16px;";
+    [cancel, save].forEach(function (button) {
+      button.type = "button";
+      button.style.cssText =
+        "padding:8px 14px;border:1px solid #bbb;border-radius:6px;cursor:pointer;font-size:14px;";
+    });
+    cancel.textContent = "Cancel";
+    cancel.style.background = "#f3f3f3";
+    save.textContent = "Save";
+    save.style.background = "#e7f1ff";
+
+    function close() {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
     }
-    if (isLower) {
-      if (config.lowerTarget !== result.value) config.lowerTriggered = false;
-      config.lowerTarget = result.value;
-    } else {
-      if (config.upperTarget !== result.value) config.upperTriggered = false;
-      config.upperTarget = result.value;
-    }
-    if (config.lowerTarget === null && config.upperTarget === null) {
-      configurations = configurations.filter(function (item) {
-        return item.id !== config.id;
-      });
-    }
-    refreshManager();
+    cancel.addEventListener("click", close);
+    overlay.addEventListener("click", function (event) {
+      if (event.target === overlay) close();
+    });
+    save.addEventListener("click", function () {
+      var raw = input.value.trim();
+      var value = raw === "" ? null : Number(raw);
+      if (value !== null && (!Number.isFinite(value) || value <= 0)) {
+        error.textContent =
+          "Enter a positive number, or leave blank to disable this condition.";
+        error.style.display = "block";
+        input.focus();
+        return;
+      }
+      var other = isLower ? config.upperTarget : config.lowerTarget;
+      if (
+        value !== null &&
+        other !== null &&
+        ((isLower && value >= other) || (!isLower && value <= other))
+      ) {
+        error.textContent = "Lower target must be less than Upper target.";
+        error.style.display = "block";
+        input.focus();
+        return;
+      }
+      if (isLower) {
+        if (config.lowerTarget !== value) config.lowerTriggered = false;
+        config.lowerTarget = value;
+      } else {
+        if (config.upperTarget !== value) config.upperTriggered = false;
+        config.upperTarget = value;
+      }
+      if (config.lowerTarget === null && config.upperTarget === null) {
+        configurations = configurations.filter(function (item) {
+          return item.id !== config.id;
+        });
+      }
+      close();
+      refreshManager();
+    });
+    buttons.appendChild(cancel);
+    buttons.appendChild(save);
+    panel.appendChild(heading);
+    panel.appendChild(instruction);
+    panel.appendChild(input);
+    panel.appendChild(error);
+    panel.appendChild(buttons);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    input.focus();
+    input.select();
   }
 
   function deleteCondition(config, side) {
@@ -1133,6 +1185,10 @@
       status.textContent =
         (globalPaused || config.paused ? "Paused · " : "") +
         conditionStatus(config, side, price);
+      var count = document.createElement("div");
+      count.style.cssText = "font-size:12px;color:#176b3a;font-weight:600;";
+      count.textContent =
+        "Met count: " + (isLower ? config.lowerMetCount : config.upperMetCount);
       var buttons = document.createElement("div");
       buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:3px;";
       buttons.appendChild(
@@ -1151,6 +1207,7 @@
       );
       card.appendChild(value);
       card.appendChild(status);
+      card.appendChild(count);
       card.appendChild(buttons);
       return card;
     }
@@ -1288,7 +1345,7 @@
 
           if (!config.lowerTriggered) {
             generateAlert(config, price, "<=", config.lowerTarget);
-
+            config.lowerMetCount++;
             config.lowerTriggered = true;
           }
         } else {
@@ -1304,7 +1361,7 @@
 
           if (!config.upperTriggered) {
             generateAlert(config, price, ">=", config.upperTarget);
-
+            config.upperMetCount++;
             config.upperTriggered = true;
           }
         } else {
