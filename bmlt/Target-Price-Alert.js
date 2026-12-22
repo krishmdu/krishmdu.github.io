@@ -562,6 +562,8 @@
             upperTriggered: false,
             lowerMetCount: 0,
             upperMetCount: 0,
+            lowerLastMetAt: null,
+            upperLastMetAt: null,
             paused: false,
           });
         }
@@ -751,6 +753,10 @@
     // Preserve counters for existing conditions; initialise older sessions safely.
     if (!Number.isFinite(config.lowerMetCount)) config.lowerMetCount = 0;
     if (!Number.isFinite(config.upperMetCount)) config.upperMetCount = 0;
+    if (typeof config.lowerLastMetAt === "undefined")
+      config.lowerLastMetAt = null;
+    if (typeof config.upperLastMetAt === "undefined")
+      config.upperLastMetAt = null;
   });
 
   function readCurrentPrice(config) {
@@ -812,6 +818,18 @@
       if (Number.isFinite(spot)) return spot;
     }
     return null;
+  }
+
+  function formatLastMetTime(value) {
+    if (!value) return "—";
+    var date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "—";
+    return date.toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
   }
 
   function conditionStatus(config, side, price) {
@@ -1173,22 +1191,45 @@
     function conditionCard(config, side, price) {
       var isLower = side === "lower";
       var target = isLower ? config.lowerTarget : config.upperTarget;
+      var disabled = target === null;
+      var lastMetAt = isLower ? config.lowerLastMetAt : config.upperLastMetAt;
       var card = document.createElement("div");
       card.style.cssText =
-        "box-sizing:border-box;min-width:205px;border:1px solid #d8dce1;border-radius:7px;padding:8px;background:#fafbfc;display:flex;flex-direction:column;gap:6px;";
+        "box-sizing:border-box;min-width:205px;border:1px solid " +
+        (disabled ? "#d5d5d5" : "#d8dce1") +
+        ";border-radius:7px;padding:8px;background:" +
+        (disabled ? "#eeeeee" : "#fafbfc") +
+        ";color:" +
+        (disabled ? "#888" : "#222") +
+        ";opacity:" +
+        (disabled ? "0.72" : "1") +
+        ";display:flex;flex-direction:column;gap:6px;";
       var value = document.createElement("div");
-      value.style.cssText = "font-size:15px;font-weight:700;color:#222;";
+      value.style.cssText =
+        "font-size:15px;font-weight:700;color:" +
+        (disabled ? "#888" : "#222") +
+        ";";
       value.textContent =
-        (isLower ? "≤ " : "≥ ") + (target === null ? "Disabled" : target);
+        (isLower ? "≤ " : "≥ ") + (disabled ? "Disabled" : target);
       var status = document.createElement("div");
-      status.style.cssText = "font-size:11px;color:#555;line-height:1.35;";
+      status.style.cssText =
+        "font-size:11px;color:" +
+        (disabled ? "#888" : "#555") +
+        ";line-height:1.35;";
       status.textContent =
         (globalPaused || config.paused ? "Paused · " : "") +
         conditionStatus(config, side, price);
       var count = document.createElement("div");
-      count.style.cssText = "font-size:12px;color:#176b3a;font-weight:600;";
+      count.style.cssText =
+        "font-size:12px;color:" +
+        (disabled ? "#888" : "#176b3a") +
+        ";font-weight:600;";
       count.textContent =
         "Met count: " + (isLower ? config.lowerMetCount : config.upperMetCount);
+      var lastMet = document.createElement("div");
+      lastMet.style.cssText =
+        "font-size:11px;color:" + (disabled ? "#999" : "#555") + ";";
+      lastMet.textContent = "Last met: " + formatLastMetTime(lastMetAt);
       var buttons = document.createElement("div");
       buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:3px;";
       buttons.appendChild(
@@ -1208,6 +1249,7 @@
       card.appendChild(value);
       card.appendChild(status);
       card.appendChild(count);
+      card.appendChild(lastMet);
       card.appendChild(buttons);
       return card;
     }
@@ -1346,6 +1388,7 @@
           if (!config.lowerTriggered) {
             generateAlert(config, price, "<=", config.lowerTarget);
             config.lowerMetCount++;
+            config.lowerLastMetAt = new Date().toISOString();
             config.lowerTriggered = true;
           }
         } else {
@@ -1362,6 +1405,7 @@
           if (!config.upperTriggered) {
             generateAlert(config, price, ">=", config.upperTarget);
             config.upperMetCount++;
+            config.upperLastMetAt = new Date().toISOString();
             config.upperTriggered = true;
           }
         } else {
