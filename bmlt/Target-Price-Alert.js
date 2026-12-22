@@ -847,6 +847,7 @@
   }
 
   // Edit targets in an on-screen form; never use browser prompt() dialogs.
+  // When a target value changes, reset only that condition's count and last-met time.
   function editCondition(config, side) {
     var isLower = side === "lower";
     var current = isLower ? config.lowerTarget : config.upperTarget;
@@ -918,13 +919,25 @@
         input.focus();
         return;
       }
+
+      // Reset count, timestamp and trigger state only if this target changed.
+      var targetChanged = current !== value;
       if (isLower) {
-        if (config.lowerTarget !== value) config.lowerTriggered = false;
+        if (targetChanged) {
+          config.lowerMetCount = 0;
+          config.lowerLastMetAt = null;
+          config.lowerTriggered = false;
+        }
         config.lowerTarget = value;
       } else {
-        if (config.upperTarget !== value) config.upperTriggered = false;
+        if (targetChanged) {
+          config.upperMetCount = 0;
+          config.upperLastMetAt = null;
+          config.upperTriggered = false;
+        }
         config.upperTarget = value;
       }
+
       if (config.lowerTarget === null && config.upperTarget === null) {
         configurations = configurations.filter(function (item) {
           return item.id !== config.id;
