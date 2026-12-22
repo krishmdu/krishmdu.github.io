@@ -729,6 +729,12 @@
 
   var managerOverlay = null;
   var managerRefreshTimer = null;
+  var globalPaused = false;
+
+  // Older saved configurations may not have a paused flag.
+  configurations.forEach(function (config) {
+    if (typeof config.paused !== "boolean") config.paused = false;
+  });
 
   function readCurrentPrice(config) {
     var row = findRow(config.id);
@@ -893,6 +899,7 @@
         upperTarget: upper.value,
         lowerTriggered: false,
         upperTriggered: false,
+        paused: false,
       });
     }
     additions.forEach(function (item) {
@@ -918,6 +925,27 @@
     refreshManager();
   }
 
+  function toggleInstrumentPause(config) {
+    config.paused = !config.paused;
+    var row = findRow(config.id);
+    if (config.paused && row) row.classList.remove("kr-target-price-alert");
+    console.log("[TP]", config.name, config.paused ? "paused" : "resumed");
+    refreshManager();
+  }
+
+  function toggleAllPause() {
+    globalPaused = !globalPaused;
+    if (globalPaused) {
+      document
+        .querySelectorAll(".kr-target-price-alert")
+        .forEach(function (row) {
+          row.classList.remove("kr-target-price-alert");
+        });
+    }
+    console.log("[TP] All monitoring", globalPaused ? "paused" : "resumed");
+    refreshManager();
+  }
+
   function openManager() {
     if (managerOverlay && managerOverlay.parentNode) {
       managerOverlay.style.display = "flex";
@@ -929,13 +957,13 @@
       "position:fixed;inset:0;background:rgba(0,0,0,.58);z-index:2147483646;display:flex;align-items:center;justify-content:center;padding:14px;";
     var panel = document.createElement("div");
     panel.style.cssText =
-      "box-sizing:border-box;width:min(1050px,98vw);max-height:90vh;overflow:auto;background:#fff;color:#222;border-radius:10px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.35);font:13px Arial,sans-serif;";
+      "box-sizing:border-box;width:min(1180px,98vw);max-height:90vh;overflow:auto;background:#fff;color:#222;border-radius:10px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.35);font:13px Arial,sans-serif;";
     var heading = document.createElement("div");
     heading.textContent = "TP - Target Price Alert Manager";
     heading.style.cssText = "font-size:19px;font-weight:700;margin-bottom:6px;";
     var summary = document.createElement("div");
     summary.id = "kr-tp-manager-summary";
-    summary.style.cssText = "color:#555;margin-bottom:12px;";
+    summary.style.cssText = "color:#555;margin-bottom:12px;line-height:1.5;";
     var tableWrap = document.createElement("div");
     tableWrap.id = "kr-tp-manager-table";
     tableWrap.style.cssText = "overflow-x:auto;";
@@ -955,6 +983,9 @@
       b.addEventListener("click", handler);
       return b;
     }
+    var pauseAllButton = makeButton("", "#8a5a00", toggleAllPause);
+    pauseAllButton.id = "kr-tp-pause-all";
+    controls.appendChild(pauseAllButton);
     controls.appendChild(
       makeButton("+ Add instruments", "#1677d2", addInstruments),
     );
@@ -991,6 +1022,7 @@
     if (!managerOverlay || !managerOverlay.parentNode) return;
     var summary = managerOverlay.querySelector("#kr-tp-manager-summary");
     var tableWrap = managerOverlay.querySelector("#kr-tp-manager-table");
+    var pauseAllButton = managerOverlay.querySelector("#kr-tp-pause-all");
     if (!summary || !tableWrap) return;
     summary.textContent =
       "Monitoring " +
@@ -1001,7 +1033,13 @@
       iterations +
       " | Refresh " +
       refreshInterval +
-      " sec | New additions do not reset existing alert states.";
+      " sec | " +
+      (globalPaused ? "ALL MONITORING PAUSED" : "Global monitoring active") +
+      " | Pausing does not reset alert states.";
+    if (pauseAllButton) {
+      pauseAllButton.textContent = globalPaused ? "RESUME ALL" : "PAUSE ALL";
+      pauseAllButton.style.background = globalPaused ? "#16803b" : "#8a5a00";
+    }
     tableWrap.innerHTML = "";
     if (!configurations.length) {
       tableWrap.textContent =
@@ -1010,69 +1048,116 @@
     }
     var table = document.createElement("table");
     table.style.cssText =
-      "width:100%;border-collapse:collapse;min-width:850px;";
+      "width:100%;border-collapse:collapse;min-width:900px;";
     var headers = [
       "Instrument",
       "Live LTP",
-      "Lower target",
-      "Lower status",
-      "Upper target",
-      "Upper status",
-      "Actions",
+      "Lower condition",
+      "Upper condition",
+      "Instrument controls",
     ];
     var head = document.createElement("tr");
     headers.forEach(function (h) {
       var th = document.createElement("th");
       th.textContent = h;
       th.style.cssText =
-        "text-align:left;padding:9px 7px;background:#f0f2f4;border-bottom:1px solid #ddd;";
+        "text-align:left;padding:9px 8px;background:#f0f2f4;border-bottom:1px solid #ddd;";
       head.appendChild(th);
     });
     table.appendChild(head);
+
+    function makeActionButton(label, handler, color) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.style.cssText =
+        "margin:2px;padding:6px 9px;border:1px solid #ccc;border-radius:5px;background:" +
+        (color || "#fff") +
+        ";color:#222;cursor:pointer;font-size:12px;white-space:nowrap;";
+      b.addEventListener("click", handler);
+      return b;
+    }
+
+    function conditionCard(config, side, price) {
+      var isLower = side === "lower";
+      var target = isLower ? config.lowerTarget : config.upperTarget;
+      var card = document.createElement("div");
+      card.style.cssText =
+        "box-sizing:border-box;min-width:205px;border:1px solid #d8dce1;border-radius:7px;padding:8px;background:#fafbfc;display:flex;flex-direction:column;gap:6px;";
+      var value = document.createElement("div");
+      value.style.cssText = "font-size:15px;font-weight:700;color:#222;";
+      value.textContent =
+        (isLower ? "≤ " : "≥ ") + (target === null ? "Disabled" : target);
+      var status = document.createElement("div");
+      status.style.cssText = "font-size:11px;color:#555;line-height:1.35;";
+      status.textContent =
+        (globalPaused || config.paused ? "Paused · " : "") +
+        conditionStatus(config, side, price);
+      var buttons = document.createElement("div");
+      buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:3px;";
+      buttons.appendChild(
+        makeActionButton("Edit", function () {
+          editCondition(config, side);
+        }),
+      );
+      buttons.appendChild(
+        makeActionButton(
+          "Delete",
+          function () {
+            deleteCondition(config, side);
+          },
+          "#fff3f3",
+        ),
+      );
+      card.appendChild(value);
+      card.appendChild(status);
+      card.appendChild(buttons);
+      return card;
+    }
+
     configurations.forEach(function (config) {
       var tr = document.createElement("tr");
       tr.style.borderBottom = "1px solid #e5e5e5";
       var price = readCurrentPrice(config);
-      var values = [
-        config.name,
-        price === null ? "—" : price.toFixed(2),
-        config.lowerTarget === null ? "—" : config.lowerTarget,
-        conditionStatus(config, "lower", price),
-        config.upperTarget === null ? "—" : config.upperTarget,
-        conditionStatus(config, "upper", price),
-      ];
-      values.forEach(function (value) {
-        var td = document.createElement("td");
-        td.textContent = String(value);
-        td.style.cssText = "padding:9px 7px;vertical-align:top;";
-        tr.appendChild(td);
-      });
+      var nameCell = document.createElement("td");
+      nameCell.textContent = config.name;
+      nameCell.style.cssText =
+        "padding:10px 8px;vertical-align:middle;font-weight:600;min-width:150px;";
+      var priceCell = document.createElement("td");
+      priceCell.textContent = price === null ? "—" : price.toFixed(2);
+      priceCell.style.cssText =
+        "padding:10px 8px;vertical-align:middle;white-space:nowrap;";
+      var lowerCell = document.createElement("td");
+      lowerCell.style.cssText = "padding:7px;vertical-align:top;";
+      lowerCell.appendChild(conditionCard(config, "lower", price));
+      var upperCell = document.createElement("td");
+      upperCell.style.cssText = "padding:7px;vertical-align:top;";
+      upperCell.appendChild(conditionCard(config, "upper", price));
       var actions = document.createElement("td");
-      actions.style.cssText = "padding:7px;white-space:nowrap;";
-      function action(label, handler) {
-        var b = document.createElement("button");
-        b.type = "button";
-        b.textContent = label;
-        b.style.cssText =
-          "margin:2px;padding:5px 7px;border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;";
-        b.addEventListener("click", handler);
-        actions.appendChild(b);
-      }
-      action("Edit L", function () {
-        editCondition(config, "lower");
-      });
-      action("Del L", function () {
-        deleteCondition(config, "lower");
-      });
-      action("Edit U", function () {
-        editCondition(config, "upper");
-      });
-      action("Del U", function () {
-        deleteCondition(config, "upper");
-      });
-      action("Delete instrument", function () {
-        removeInstrument(config);
-      });
+      actions.style.cssText =
+        "padding:7px;vertical-align:middle;min-width:125px;";
+      actions.appendChild(
+        makeActionButton(
+          config.paused ? "Resume tracking" : "Pause tracking",
+          function () {
+            toggleInstrumentPause(config);
+          },
+          config.paused ? "#e8f5e9" : "#fff7e6",
+        ),
+      );
+      actions.appendChild(
+        makeActionButton(
+          "Delete instrument",
+          function () {
+            removeInstrument(config);
+          },
+          "#fff3f3",
+        ),
+      );
+      tr.appendChild(nameCell);
+      tr.appendChild(priceCell);
+      tr.appendChild(lowerCell);
+      tr.appendChild(upperCell);
       tr.appendChild(actions);
       table.appendChild(tr);
     });
@@ -1113,11 +1198,20 @@
 
   function scanWatchlist() {
     if (completedIterations >= iterations) return;
+    if (globalPaused) {
+      if (managerOverlay && managerOverlay.style.display !== "none")
+        refreshManager();
+      return;
+    }
 
     configurations.forEach(function (config) {
       var row = findRow(config.id);
 
       if (!row) return;
+      if (config.paused) {
+        row.classList.remove("kr-target-price-alert");
+        return;
+      }
 
       var priceElement = row.querySelector(".last-price");
 
