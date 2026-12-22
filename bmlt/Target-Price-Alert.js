@@ -311,7 +311,7 @@
   // SINGLE-SCREEN ALERT CONFIGURATION
   // ----------------------------------------------------------
 
-  function configureAlerts(contracts) {
+  function configureAlerts(contracts, isAdditional) {
     return new Promise(function (resolve) {
       var overlay = document.createElement("div");
       var panel = document.createElement("div");
@@ -336,11 +336,14 @@
         "background:#fff;color:#222;border-radius:10px;padding:18px;" +
         "box-shadow:0 12px 40px rgba(0,0,0,.35);font:14px Arial,sans-serif;";
 
-      title.textContent = "TP - Target Price Alert Configuration";
+      title.textContent = isAdditional
+        ? "TP - Add Instruments - Configure Targets"
+        : "TP - Target Price Alert Configuration";
       title.style.cssText = "font-size:19px;font-weight:700;margin-bottom:6px;";
 
-      subtitle.textContent =
-        "Enter lower and/or upper target for each instrument. Leave unused targets blank or enter 0.";
+      subtitle.textContent = isAdditional
+        ? "Enter lower and/or upper target for each newly selected instrument. Leave unused targets blank or enter 0."
+        : "Enter lower and/or upper target for each instrument. Leave unused targets blank or enter 0.";
       subtitle.style.cssText =
         "font-size:12px;color:#666;margin-bottom:14px;line-height:1.5;";
 
@@ -434,6 +437,7 @@
 
       settings.appendChild(iterationsField.wrap);
       settings.appendChild(refreshField.wrap);
+      if (isAdditional) settings.style.display = "none";
 
       [cancelButton, startButton].forEach(function (button) {
         button.type = "button";
@@ -444,7 +448,9 @@
       cancelButton.textContent = "Cancel";
       cancelButton.style.background = "#eee";
 
-      startButton.textContent = "Start Monitoring";
+      startButton.textContent = isAdditional
+        ? "Add to Monitoring"
+        : "Start Monitoring";
       startButton.style.background = "#1677d2";
       startButton.style.color = "#fff";
 
@@ -554,7 +560,13 @@
             upperTarget: upperValue > 0 ? upperValue : null,
             lowerTriggered: false,
             upperTriggered: false,
+            paused: false,
           });
+        }
+
+        if (isAdditional) {
+          finish({ configurations: configurations });
+          return;
         }
 
         var iterations = Number(iterationsField.input.value.trim());
@@ -881,65 +893,20 @@
     }
     var picked = await selectContracts(candidates);
     if (!picked || !picked.length) return;
-    var additions = [];
-    for (var i = 0; i < picked.length; i++) {
-      var contract = picked[i];
-      var lower = askTarget(
-        contract.name + " - Lower target (LTP <= target)",
-        null,
-      );
-      if (lower.cancelled) return;
-      if (lower.invalid) {
-        i--;
-        continue;
-      }
-      var upper = askTarget(
-        contract.name + " - Upper target (LTP >= target)",
-        null,
-      );
-      if (upper.cancelled) return;
-      if (upper.invalid) {
-        i--;
-        continue;
-      }
-      if (lower.value === null && upper.value === null) {
-        alert(
-          "At least one target is required for " +
-            contract.name +
-            ". Please enter it again.",
-        );
-        i--;
-        continue;
-      }
-      if (
-        lower.value !== null &&
-        upper.value !== null &&
-        lower.value >= upper.value
-      ) {
-        alert(
-          "For " +
-            contract.name +
-            ", lower target must be less than upper target. Please enter them again.",
-        );
-        i--;
-        continue;
-      }
-      additions.push({
-        id: contract.id,
-        name: contract.name,
-        lowerTarget: lower.value,
-        upperTarget: upper.value,
-        lowerTriggered: false,
-        upperTriggered: false,
-        paused: false,
-      });
-    }
-    additions.forEach(function (item) {
+
+    // Reuse the same on-screen target-entry form used during initial setup.
+    // No prompt() dialogs are used when adding instruments.
+    var setupForAdd = await configureAlerts(picked, true);
+    if (!setupForAdd || !setupForAdd.configurations.length) return;
+
+    setupForAdd.configurations.forEach(function (item) {
+      item.paused = false;
       configurations.push(item);
     });
+
     console.log(
       "[TP] Added instruments:",
-      additions.map(function (c) {
+      setupForAdd.configurations.map(function (c) {
         return c.name;
       }),
     );
