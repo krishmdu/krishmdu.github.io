@@ -745,6 +745,38 @@
     return Number.isFinite(price) ? price : null;
   }
 
+  // Read the corresponding cash-index spot from the Kite watchlist, when present.
+  // MCX contracts and indices not present in the watchlist will display "—".
+  function readUnderlyingSpot(config) {
+    var name = String(config.name || "").toUpperCase();
+    var aliases = [];
+    if (/^BANKNIFTY\b/.test(name)) aliases = ["NIFTY BANK", "BANKNIFTY"];
+    else if (/^SENSEX\b/.test(name)) aliases = ["SENSEX"];
+    else if (/^FINNIFTY\b/.test(name))
+      aliases = ["NIFTY FIN SERVICE", "FINNIFTY"];
+    else if (/^MIDCPNIFTY\b/.test(name))
+      aliases = ["NIFTY MID SELECT", "MIDCPNIFTY"];
+    else if (/^NIFTY\b/.test(name)) aliases = ["NIFTY 50", "NIFTY"];
+    else return null;
+
+    var rows = document.querySelectorAll(
+      ".marketwatch-content .item-wrapper.draggable-item",
+    );
+    for (var i = 0; i < rows.length; i++) {
+      var nameElement = rows[i].querySelector(".name");
+      var priceElement = rows[i].querySelector(".last-price");
+      if (!nameElement || !priceElement) continue;
+      var candidate = nameElement.innerText
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase();
+      if (aliases.indexOf(candidate) === -1) continue;
+      var spot = parseFloat(priceElement.innerText.replace(/,/g, "").trim());
+      if (Number.isFinite(spot)) return spot;
+    }
+    return null;
+  }
+
   function conditionStatus(config, side, price) {
     var target = side === "lower" ? config.lowerTarget : config.upperTarget;
     var triggered =
@@ -969,7 +1001,16 @@
     tableWrap.style.cssText = "overflow-x:auto;";
     var controls = document.createElement("div");
     controls.style.cssText =
-      "display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px;";
+      "display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;margin-top:14px;width:100%;";
+    var leftControls = document.createElement("div");
+    var middleControls = document.createElement("div");
+    var rightControls = document.createElement("div");
+    leftControls.style.cssText =
+      "display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;";
+    middleControls.style.cssText =
+      "display:flex;flex-wrap:wrap;gap:8px;justify-content:center;";
+    rightControls.style.cssText =
+      "display:flex;gap:8px;justify-content:flex-end;";
     function makeButton(label, color, handler) {
       var b = document.createElement("button");
       b.type = "button";
@@ -985,26 +1026,37 @@
     }
     var pauseAllButton = makeButton("", "#8a5a00", toggleAllPause);
     pauseAllButton.id = "kr-tp-pause-all";
-    controls.appendChild(pauseAllButton);
-    controls.appendChild(
-      makeButton("+ Add instruments", "#1677d2", addInstruments),
-    );
-    controls.appendChild(makeButton("Refresh", "#555", refreshManager));
-    controls.appendChild(
-      makeButton("Close", "#eee", function () {
-        managerOverlay.style.display = "none";
-      }),
-    );
-    controls.appendChild(
+    leftControls.appendChild(pauseAllButton);
+    leftControls.appendChild(
       makeButton("STOP ALL", "#b00020", function () {
         if (confirm("Stop all TP monitoring and remove the TP badge?"))
           stopMonitoring();
       }),
     );
+    middleControls.appendChild(
+      makeButton("+ Add instruments", "#1677d2", addInstruments),
+    );
+    middleControls.appendChild(makeButton("Refresh", "#555", refreshManager));
+    rightControls.appendChild(
+      makeButton("Close", "#eee", function () {
+        managerOverlay.style.display = "none";
+      }),
+    );
+    controls.appendChild(leftControls);
+    controls.appendChild(middleControls);
+    controls.appendChild(rightControls);
     panel.appendChild(heading);
     panel.appendChild(summary);
     panel.appendChild(tableWrap);
     panel.appendChild(controls);
+    var footerResponsiveStyle = document.createElement("style");
+    footerResponsiveStyle.textContent =
+      "@media (max-width:700px){#kr-tp-manager-footer{grid-template-columns:1fr!important;}#kr-tp-manager-footer-left,#kr-tp-manager-footer-middle,#kr-tp-manager-footer-right{justify-content:flex-start!important;}}";
+    controls.id = "kr-tp-manager-footer";
+    leftControls.id = "kr-tp-manager-footer-left";
+    middleControls.id = "kr-tp-manager-footer-middle";
+    rightControls.id = "kr-tp-manager-footer-right";
+    panel.appendChild(footerResponsiveStyle);
     managerOverlay.appendChild(panel);
     document.body.appendChild(managerOverlay);
     managerOverlay.addEventListener("click", function (event) {
@@ -1048,10 +1100,11 @@
     }
     var table = document.createElement("table");
     table.style.cssText =
-      "width:100%;border-collapse:collapse;min-width:900px;";
+      "width:100%;border-collapse:collapse;min-width:1020px;";
     var headers = [
       "Instrument",
-      "Live LTP",
+      "Option LTP",
+      "Underlying spot",
       "Lower condition",
       "Upper condition",
       "Instrument controls",
@@ -1127,6 +1180,18 @@
       priceCell.textContent = price === null ? "—" : price.toFixed(2);
       priceCell.style.cssText =
         "padding:10px 8px;vertical-align:middle;white-space:nowrap;";
+      var spot = readUnderlyingSpot(config);
+      var spotCell = document.createElement("td");
+      spotCell.textContent =
+        spot === null
+          ? "—"
+          : spot.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+      spotCell.title =
+        spot === null
+          ? "Underlying spot index not found in the current Kite watchlist"
+          : "Underlying cash-index spot from Kite watchlist";
+      spotCell.style.cssText =
+        "padding:10px 8px;vertical-align:middle;white-space:nowrap;color:#176b3a;font-weight:600;";
       var lowerCell = document.createElement("td");
       lowerCell.style.cssText = "padding:7px;vertical-align:top;";
       lowerCell.appendChild(conditionCard(config, "lower", price));
@@ -1156,6 +1221,7 @@
       );
       tr.appendChild(nameCell);
       tr.appendChild(priceCell);
+      tr.appendChild(spotCell);
       tr.appendChild(lowerCell);
       tr.appendChild(upperCell);
       tr.appendChild(actions);
