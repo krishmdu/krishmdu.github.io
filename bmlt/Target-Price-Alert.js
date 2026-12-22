@@ -757,11 +757,17 @@
     return Number.isFinite(price) ? price : null;
   }
 
-  // Read the corresponding cash-index spot from the Kite watchlist, when present.
-  // MCX contracts and indices not present in the watchlist will display "—".
+  // Read the underlying spot from the Kite watchlist.
+  // Index contracts use their cash-index aliases; stock and commodity F&O
+  // contracts use the underlying symbol at the start of the contract name.
   function readUnderlyingSpot(config) {
-    var name = String(config.name || "").toUpperCase();
+    var name = String(config.name || "")
+      .toUpperCase()
+      .replace(/\s+/g, " ")
+      .trim();
     var aliases = [];
+
+    // Known index contracts: match the corresponding cash index explicitly.
     if (/^BANKNIFTY\b/.test(name)) aliases = ["NIFTY BANK", "BANKNIFTY"];
     else if (/^SENSEX\b/.test(name)) aliases = ["SENSEX"];
     else if (/^FINNIFTY\b/.test(name))
@@ -769,20 +775,34 @@
     else if (/^MIDCPNIFTY\b/.test(name))
       aliases = ["NIFTY MID SELECT", "MIDCPNIFTY"];
     else if (/^NIFTY\b/.test(name)) aliases = ["NIFTY 50", "NIFTY"];
-    else return null;
+    else {
+      // Stock/commodity contracts generally begin with the underlying symbol,
+      // e.g. RELIANCE DEC 1160 PE or GOLD 05 JAN FUT.
+      var firstToken = name.split(" ")[0];
+      if (!firstToken) return null;
+      aliases = [firstToken];
+    }
 
     var rows = document.querySelectorAll(
       ".marketwatch-content .item-wrapper.draggable-item",
     );
+
+    function normaliseSymbol(value) {
+      return String(value || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase()
+        .replace(/^(NSE|BSE|NFO|BFO|MCX)[: -]+/, "");
+    }
+
     for (var i = 0; i < rows.length; i++) {
       var nameElement = rows[i].querySelector(".name");
       var priceElement = rows[i].querySelector(".last-price");
       if (!nameElement || !priceElement) continue;
-      var candidate = nameElement.innerText
-        .replace(/\s+/g, " ")
-        .trim()
-        .toUpperCase();
+
+      var candidate = normaliseSymbol(nameElement.innerText);
       if (aliases.indexOf(candidate) === -1) continue;
+
       var spot = parseFloat(priceElement.innerText.replace(/,/g, "").trim());
       if (Number.isFinite(spot)) return spot;
     }
@@ -1151,14 +1171,18 @@
       var spotCell = document.createElement("td");
       spotCell.textContent =
         spot === null
-          ? "—"
+          ? "spot not available in watchlist"
           : spot.toLocaleString("en-IN", { maximumFractionDigits: 2 });
       spotCell.title =
         spot === null
-          ? "Underlying spot index not found in the current Kite watchlist"
-          : "Underlying cash-index spot from Kite watchlist";
+          ? "Underlying instrument was not found in the current Kite watchlist"
+          : "Underlying spot from Kite watchlist";
       spotCell.style.cssText =
-        "padding:10px 8px;vertical-align:middle;white-space:nowrap;color:#176b3a;font-weight:600;";
+        "padding:10px 8px;vertical-align:middle;white-space:nowrap;color:" +
+        (spot === null ? "#777" : "#176b3a") +
+        ";font-weight:600;font-size:" +
+        (spot === null ? "11px" : "inherit") +
+        ";";
       var lowerCell = document.createElement("td");
       lowerCell.style.cssText = "padding:7px;vertical-align:top;";
       lowerCell.appendChild(conditionCard(config, "lower", price));
