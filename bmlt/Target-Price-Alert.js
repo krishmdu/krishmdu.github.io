@@ -751,7 +751,12 @@
       b.type = "button";
       b.textContent = label;
       b.style.cssText =
-        "padding:8px 14px;margin:8px 8px 0 0;cursor:pointer;border:1px solid #bbb;border-radius:5px;";
+        "padding:8px 14px;margin:8px 8px 0 0;" +
+        "cursor:pointer;border:0;border-radius:5px;" +
+        "color:#fff;font-weight:700;font-size:13px;" +
+        "background:" +
+        (label === "Cancel" ? "#666666" : "#1677d2") +
+        ";";
       b.addEventListener("click", action);
       panel.appendChild(b);
     }
