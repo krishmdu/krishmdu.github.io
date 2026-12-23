@@ -638,6 +638,46 @@
 
   async function getDayHighLow(id, version) {
     var opened = false;
+    var simulatedHover = false;
+    var selector = 'button[aria-label="Market depth"]';
+
+    function simulateHover(row, enter) {
+      var item = row.querySelector(".item") || row;
+      var events = enter
+        ? ["mouseover", "mouseenter", "mousemove"]
+        : ["mouseout", "mouseleave"];
+      Array.from(new Set([row, item])).forEach(function (element) {
+        events.forEach(function (eventName) {
+          element.dispatchEvent(
+            new MouseEvent(eventName, {
+              bubbles: eventName !== "mouseenter" && eventName !== "mouseleave",
+              cancelable: true,
+              view: window,
+            }),
+          );
+        });
+      });
+    }
+
+    async function findDepthButton() {
+      var row = findRow(id);
+      if (!row) return null;
+      var button = row.querySelector(selector);
+      if (button) return button;
+      simulatedHover = true;
+      simulateHover(row, true);
+      for (var i = 0; i < 5; i++) {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, 100);
+        });
+        row = findRow(id);
+        if (!row) return null;
+        button = row.querySelector(selector);
+        if (button) return button;
+      }
+      return null;
+    }
+
     function read() {
       var row = findRow(id);
       if (!row) return null;
@@ -663,8 +703,8 @@
       var result = read();
       if (result) return result;
       if (!row.querySelector(".ohlc")) {
-        var button = row.querySelector('button[aria-label="Market depth"]');
-        if (!button) return null;
+        var button = await findDepthButton();
+        if (!button || stopped || version !== scheduleVersion) return null;
         button.click();
         opened = true;
       }
@@ -678,11 +718,21 @@
       }
       return null;
     } finally {
-      if (opened) {
-        var current = findRow(id);
-        var close =
-          current && current.querySelector('button[aria-label="Market depth"]');
-        if (close && current.querySelector(".ohlc")) close.click();
+      try {
+        if (opened) {
+          var current = findRow(id);
+          if (current && current.querySelector(".ohlc")) {
+            var close = await findDepthButton();
+            current = findRow(id);
+            if (close && current && current.querySelector(".ohlc"))
+              close.click();
+          }
+        }
+      } finally {
+        if (simulatedHover) {
+          var currentRow = findRow(id);
+          if (currentRow) simulateHover(currentRow, false);
+        }
       }
     }
   }
