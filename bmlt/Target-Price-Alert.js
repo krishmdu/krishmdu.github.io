@@ -628,6 +628,167 @@
   var iterations = setup.iterations;
   var refreshInterval = setup.refreshInterval;
   var completedIterations = 0;
+  var ohlcCache = new Map();
+  var ohlcBusy = false;
+  var stopped = false;
+  var scheduleVersion = 0;
+  function dayKey() {
+    return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  }
+
+  async function getDayHighLow(id, version) {
+    var opened = false;
+    function read() {
+      var row = findRow(id);
+      if (!row) return null;
+      var h = row.querySelector(".ohlc .high .value");
+      var l = row.querySelector(".ohlc .low .value");
+      if (!h || !l) return null;
+      var high = Number(h.textContent.replace(/,/g, "").trim());
+      var low = Number(l.textContent.replace(/,/g, "").trim());
+      if (
+        !h.textContent.trim() ||
+        !l.textContent.trim() ||
+        !Number.isFinite(high) ||
+        !Number.isFinite(low) ||
+        low < 0 ||
+        high < low
+      )
+        return null;
+      return { high: high, low: low, day: dayKey(), fetchedAt: new Date() };
+    }
+    try {
+      var row = findRow(id);
+      if (!row) return null;
+      var result = read();
+      if (result) return result;
+      if (!row.querySelector(".ohlc")) {
+        var button = row.querySelector('button[aria-label="Market depth"]');
+        if (!button) return null;
+        button.click();
+        opened = true;
+      }
+      for (var i = 0; i < 10; i++) {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, 200);
+        });
+        if (stopped || version !== scheduleVersion) return null;
+        result = read();
+        if (result) return result;
+      }
+      return null;
+    } finally {
+      if (opened) {
+        var current = findRow(id);
+        var close =
+          current && current.querySelector('button[aria-label="Market depth"]');
+        if (close && current.querySelector(".ohlc")) close.click();
+      }
+    }
+  }
+
+  async function refreshOHLC() {
+    if (ohlcBusy || stopped || globalPaused) return;
+    ohlcBusy = true;
+    var version = scheduleVersion;
+    try {
+      for (var config of configurations.slice()) {
+        if (stopped || globalPaused || version !== scheduleVersion) break;
+        if (config.paused || !configurations.includes(config)) continue;
+        try {
+          var result = await getDayHighLow(config.id, version);
+          if (
+            result &&
+            !stopped &&
+            version === scheduleVersion &&
+            configurations.includes(config)
+          ) {
+            ohlcCache.set(config.id, result);
+          }
+        } catch (error) {
+          console.warn("[TP] OHLC retrieval failed", config.name, error);
+        }
+      }
+    } finally {
+      ohlcBusy = false;
+      if (!stopped && managerOverlay && managerOverlay.style.display !== "none")
+        refreshManager();
+    }
+  }
+
+  function editScanSettings() {
+    var overlay = document.createElement("div");
+    overlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2147483647;display:flex;align-items:center;justify-content:center;";
+    var panel = document.createElement("div");
+    panel.style.cssText =
+      "background:white;color:#222;padding:20px;border-radius:10px;width:min(380px,90vw);font:14px Arial;";
+    var title = document.createElement("h3");
+    title.textContent = "Edit monitoring settings";
+    panel.appendChild(title);
+    function field(label, value) {
+      var wrap = document.createElement("label");
+      wrap.style.cssText = "display:block;margin:12px 0;";
+      wrap.textContent = label;
+      var input = document.createElement("input");
+      input.type = "number";
+      input.min = "1";
+      input.value = value;
+      input.style.cssText =
+        "display:block;width:100%;padding:8px;box-sizing:border-box;";
+      wrap.appendChild(input);
+      panel.appendChild(wrap);
+      return input;
+    }
+    var count = field("Iterations", iterations);
+    var interval = field("Refresh interval (seconds)", refreshInterval);
+    interval.step = "any";
+    var error = document.createElement("div");
+    error.style.color = "#b00020";
+    panel.appendChild(error);
+    function button(label, action) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.style.cssText =
+        "padding:8px 14px;margin:8px 8px 0 0;cursor:pointer;border:1px solid #bbb;border-radius:5px;";
+      b.addEventListener("click", action);
+      panel.appendChild(b);
+    }
+    button("Cancel", function () {
+      overlay.remove();
+    });
+    button("Save & restart", function () {
+      var n = Number(count.value),
+        seconds = Number(interval.value);
+      if (
+        !Number.isSafeInteger(n) ||
+        n < 1 ||
+        !Number.isFinite(seconds) ||
+        seconds < 1 ||
+        seconds * 1000 > 2147483647
+      ) {
+        error.textContent =
+          "Enter valid iterations and interval (at least 1 second).";
+        return;
+      }
+      if (stopped) {
+        overlay.remove();
+        return;
+      }
+      iterations = n;
+      refreshInterval = seconds;
+      completedIterations = 0;
+      scheduleVersion++;
+      clearInterval(timer);
+      timer = setInterval(scanWatchlist, refreshInterval * 1000);
+      window.__krScripts[SCRIPT_ID].timer = timer;
+      overlay.remove();
+      refreshManager();
+    });
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+  }
   var timer = null;
 
   // ----------------------------------------------------------
@@ -1107,6 +1268,9 @@
       makeButton("+ Add instruments", "#1677d2", addInstruments),
     );
     middleControls.appendChild(makeButton("Refresh", "#555", refreshManager));
+    middleControls.appendChild(
+      makeButton("Edit settings", "#555", editScanSettings),
+    );
     rightControls.appendChild(
       makeButton("Close", "#eee", function () {
         managerOverlay.style.display = "none";
@@ -1134,10 +1298,7 @@
         managerOverlay.style.display = "none";
     });
     refreshManager();
-    managerRefreshTimer = setInterval(function () {
-      if (managerOverlay && managerOverlay.style.display !== "none")
-        refreshManager();
-    }, 1000);
+    // Dashboard data refresh follows the configured scan interval.
   }
 
   function refreshManager() {
@@ -1276,7 +1437,31 @@
       nameCell.style.cssText =
         "padding:10px 8px;vertical-align:middle;font-weight:600;min-width:150px;";
       var priceCell = document.createElement("td");
-      priceCell.textContent = price === null ? "—" : price.toFixed(2);
+      var live = document.createElement("strong");
+      live.textContent = price === null ? "—" : price.toFixed(2);
+      live.style.cssText = "font-size:14px;font-weight:700;";
+      var range = document.createElement("span");
+      range.style.cssText =
+        "display:inline-flex;flex-direction:column;vertical-align:middle;margin-left:9px;font-size:11px;font-weight:400;color:#666;";
+      var quote = ohlcCache.get(config.id);
+      if (quote && quote.day !== dayKey()) quote = null;
+      [
+        "H: " + (quote ? quote.high.toFixed(2) : "—"),
+        "L: " + (quote ? quote.low.toFixed(2) : "—"),
+      ].forEach(function (value) {
+        var line = document.createElement("span");
+        line.textContent = value;
+        range.appendChild(line);
+      });
+      range.title = quote
+        ? "Last fetched: " +
+          quote.fetchedAt.toLocaleTimeString("en-GB", {
+            timeZone: "Asia/Kolkata",
+          }) +
+          " IST"
+        : "Day High/Low unavailable";
+      priceCell.appendChild(live);
+      priceCell.appendChild(range);
       priceCell.style.cssText =
         "padding:10px 8px;vertical-align:middle;white-space:nowrap;";
       var spot = readUnderlyingSpot(config);
@@ -1338,6 +1523,9 @@
   // ----------------------------------------------------------
 
   function stopMonitoring(reason) {
+    stopped = true;
+    scheduleVersion++;
+    ohlcCache.clear();
     if (timer) clearInterval(timer);
     if (managerRefreshTimer) clearInterval(managerRefreshTimer);
     if (managerOverlay && managerOverlay.parentNode)
@@ -1436,6 +1624,7 @@
     });
 
     completedIterations++;
+    if (completedIterations < iterations) refreshOHLC();
     if (managerOverlay && managerOverlay.style.display !== "none")
       refreshManager();
 
