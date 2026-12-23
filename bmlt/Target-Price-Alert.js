@@ -742,21 +742,32 @@
     ohlcBusy = true;
     var version = scheduleVersion;
     try {
+      var fetched = new Set();
       for (var config of configurations.slice()) {
         if (stopped || globalPaused || version !== scheduleVersion) break;
         if (config.paused || !configurations.includes(config)) continue;
-        try {
-          var result = await getDayHighLow(config.id, version);
+        var underlying = readUnderlyingQuote(config);
+        var ids = [config.id];
+        if (underlying && underlying.id) ids.push(underlying.id);
+        for (var id of ids) {
           if (
-            result &&
-            !stopped &&
-            version === scheduleVersion &&
-            configurations.includes(config)
-          ) {
-            ohlcCache.set(config.id, result);
+            stopped ||
+            globalPaused ||
+            version !== scheduleVersion ||
+            config.paused ||
+            !configurations.includes(config)
+          )
+            break;
+          if (fetched.has(id)) continue;
+          fetched.add(id);
+          try {
+            var result = await getDayHighLow(id, version);
+            if (result && !stopped && version === scheduleVersion) {
+              ohlcCache.set(id, result);
+            }
+          } catch (error) {
+            console.warn("[TP] OHLC retrieval failed", id, error);
           }
-        } catch (error) {
-          console.warn("[TP] OHLC retrieval failed", config.name, error);
         }
       }
     } finally {
@@ -987,7 +998,7 @@
   // Read the underlying spot from the Kite watchlist.
   // Index contracts use their cash-index aliases; stock and commodity F&O
   // contracts use the underlying symbol at the start of the contract name.
-  function readUnderlyingSpot(config) {
+  function readUnderlyingQuote(config) {
     var name = String(config.name || "")
       .toUpperCase()
       .replace(/\s+/g, " ")
@@ -1031,7 +1042,8 @@
       if (aliases.indexOf(candidate) === -1) continue;
 
       var spot = parseFloat(priceElement.innerText.replace(/,/g, "").trim());
-      if (Number.isFinite(spot)) return spot;
+      if (Number.isFinite(spot))
+        return { price: spot, id: rows[i].getAttribute("data-id") };
     }
     return null;
   }
@@ -1519,22 +1531,44 @@
       priceCell.appendChild(range);
       priceCell.style.cssText =
         "padding:10px 8px;vertical-align:middle;white-space:nowrap;";
-      var spot = readUnderlyingSpot(config);
+      var underlying = readUnderlyingQuote(config);
       var spotCell = document.createElement("td");
-      spotCell.textContent =
-        spot === null
-          ? "spot not available in watchlist"
-          : spot.toLocaleString("en-IN", { maximumFractionDigits: 2 });
-      spotCell.title =
-        spot === null
-          ? "Underlying instrument was not found in the current Kite watchlist"
-          : "Underlying spot from Kite watchlist";
       spotCell.style.cssText =
-        "padding:10px 8px;vertical-align:middle;white-space:nowrap;color:" +
-        (spot === null ? "#777" : "#176b3a") +
-        ";font-weight:600;font-size:" +
-        (spot === null ? "11px" : "inherit") +
-        ";";
+        "padding:10px 8px;vertical-align:middle;white-space:nowrap;";
+      if (!underlying) {
+        spotCell.textContent = "spot not available in watchlist";
+        spotCell.style.color = "#777";
+        spotCell.style.fontSize = "11px";
+      } else {
+        var spotLive = document.createElement("strong");
+        spotLive.textContent = underlying.price.toLocaleString("en-IN", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        spotLive.style.cssText =
+          "font-size:14px;font-weight:700;color:#176b3a;";
+        var spotRange = document.createElement("span");
+        spotRange.style.cssText = range.style.cssText;
+        var spotQuote = ohlcCache.get(underlying.id);
+        if (spotQuote && spotQuote.day !== dayKey()) spotQuote = null;
+        [
+          "H: " + (spotQuote ? spotQuote.high.toFixed(2) : "—"),
+          "L: " + (spotQuote ? spotQuote.low.toFixed(2) : "—"),
+        ].forEach(function (value) {
+          var line = document.createElement("span");
+          line.textContent = value;
+          spotRange.appendChild(line);
+        });
+        spotRange.title = spotQuote
+          ? "Last fetched: " +
+            spotQuote.fetchedAt.toLocaleTimeString("en-GB", {
+              timeZone: "Asia/Kolkata",
+            }) +
+            " IST"
+          : "Underlying Day High/Low unavailable";
+        spotCell.appendChild(spotLive);
+        spotCell.appendChild(spotRange);
+      }
       var lowerCell = document.createElement("td");
       lowerCell.style.cssText = "padding:7px;vertical-align:top;";
       lowerCell.appendChild(conditionCard(config, "lower", price));
